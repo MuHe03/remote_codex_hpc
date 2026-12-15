@@ -1,0 +1,21 @@
+{
+  "serverId": "cluster-a",
+  "hostSuffix": "catalog",
+  "profiles": [
+    {
+      "profileId": "default",
+      "home": "/example/homes/default",
+      "projects": [
+        {"root": "/example/work/research", "projectId": "research"},
+        {"root": "/example/work/research/nested", "projectId": "nested"}
+      ]
+    },
+    {
+      "profileId": "secondary",
+      "home": "/example/homes/secondary",
+      "projects": [
+        {"root": "/example/work/research", "projectId": "research"}
+      ]
+    }
+  ]
+}
