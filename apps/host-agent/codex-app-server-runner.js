@@ -2524,6 +2524,13 @@ function normalizeInputItems(text, options = {}) {
 }
 
 function normalizeTurnStartParams(threadId, cwd, text, options = {}) {
+  // Site policy also applies to normal turns launched with UI-supplied options.
+  if (require('node:fs').realpathSync(cwd)!==require('node:fs').realpathSync(process.env.MANAGED_CWD))
+    throw Error('Unapproved working directory');
+  const mode = normalizeSandboxMode(options.sandboxMode);
+  if (mode === 'dangerFullAccess' || mode === 'externalSandbox') throw Error('Unsafe sandbox mode');
+  options = {...options, approvalPolicy:'on-request', approvalsReviewer:undefined, networkAccess:false};
+
   const input = normalizeInputItems(text, options);
   const params = {
     threadId,

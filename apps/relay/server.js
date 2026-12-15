@@ -25590,7 +25590,7 @@ function listenRelayServer() {
     };
     server.once('error', onError);
     server.once('listening', onListening);
-    server.listen(PORT);
+    server.listen(PORT, '127.0.0.1');
   });
 }
 

@@ -65,7 +65,23 @@ const {
 const { TerminalSessionService } = require('./terminal-session-service');
 
 const RELAY_URL = process.env.RELAY_URL || 'http://127.0.0.1:8787';
-const RELAY_AUTH_TOKEN = loadRelayAuthToken();
+
+// Use individual certificates. Never read the administrator recovery credential.
+const RELAY_AUTH_TOKEN = '';
+const LINK_DIR = process.env.RELAY_LINK_DIR;
+const LINK_URL = new URL(RELAY_URL);
+if (!LINK_DIR || LINK_URL.protocol !== 'https:' || LINK_URL.origin !== RELAY_URL ||
+    !require('node:net').isIPv4(LINK_URL.hostname) || LINK_URL.port ||
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw Error('invalid link configuration');
+const linkTLS = {
+  key: fs.readFileSync(path.join(LINK_DIR,'host.key')),
+  cert: fs.readFileSync(path.join(LINK_DIR,'host.crt')),
+  ca: fs.readFileSync(path.join(LINK_DIR,'link-root.crt')),
+  minVersion:'TLSv1.3',rejectUnauthorized:true
+};
+const linkAgent = new https.Agent({...linkTLS,keepAlive:true,maxSockets:6,maxFreeSockets:3});
+const limitedMode = process.env.RELAY_AGENT_MODE !== 'managed';
+
 const HOST_ID = process.env.HOST_ID || os.hostname();
 const HOST_LABEL = process.env.HOST_LABEL || HOST_ID;
 const CODEX_HOME = process.env.CODEX_HOME || getDefaultCodexHome();
@@ -92,7 +108,7 @@ const SESSION_WATCH_TTL_MS = Math.max(30000, Number(process.env.AGENT_SESSION_WA
 const WATCH_PERFORMANCE_WARN_MS = Math.max(1000, Number(process.env.AGENT_WATCH_PERFORMANCE_WARN_MS || 8000));
 const WATCH_PERFORMANCE_SLOW_MS = Math.max(WATCH_PERFORMANCE_WARN_MS, Number(process.env.AGENT_WATCH_PERFORMANCE_SLOW_MS || 15000));
 const WATCH_PERFORMANCE_REPORT_COOLDOWN_MS = Math.max(10000, Number(process.env.AGENT_WATCH_PERFORMANCE_REPORT_COOLDOWN_MS || 60000));
-const AUTO_START_SESSION = String(process.env.AUTO_START_SESSION || 'true') !== 'false';
+const AUTO_START_SESSION = false;
 const MANAGED_RUNTIME = process.env.MANAGED_RUNTIME || '';
 const MANAGED_COMMAND = process.env.MANAGED_COMMAND || 'codex-app-server';
 const MANAGED_ARGS = normalizeArgs(process.env.MANAGED_ARGS_JSON || '[]');
@@ -1236,7 +1252,9 @@ async function fetchJson(targetUrl, options = {}) {
 
 function fetchJsonOnce(targetUrl, options = {}) {
   const parsed = new URL(targetUrl);
-  const client = parsed.protocol === 'https:' ? https : http;
+  if (parsed.origin !== LINK_URL.origin || parsed.username || parsed.password ||
+      !parsed.pathname.startsWith('/api/agent/')) throw Error('Unexpected link target');
+  const client = https;
   const authHeaders = RELAY_AUTH_TOKEN
     ? { Authorization: `Bearer ${RELAY_AUTH_TOKEN}` }
     : {};
@@ -1252,7 +1270,7 @@ function fetchJsonOnce(targetUrl, options = {}) {
       fn(value);
     };
     const req = client.request(
-      {
+      { agent: linkAgent,
         method: options.method || 'GET',
         hostname: parsed.hostname,
         port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
@@ -4111,7 +4129,31 @@ async function handleCodexUpdate(command) {
   }
 }
 
+
+// Defensive command filter. This is not a process sandbox.
+function permittedBySite(command) {
+  const type = command?.type;
+  if (['session.watch','session.unwatch','session.detail','session.search'].includes(type)) return true;
+  if (limitedMode) return false;
+  if (type==='session.start') {
+    try {
+      const root = fs.realpathSync(MANAGED_CWD);
+      const requested = fs.realpathSync(command.cwd || MANAGED_CWD);
+      if (requested!==root) return false;
+      if (command.command && command.command!=='codex-app-server') return false;
+      if (command.runtime && !['codex','codex-app-server'].includes(command.runtime)) return false;
+      if (command.args?.length || command.apiConfig?.apiKey || command.apiConfig?.baseUrl) return false;
+    } catch { return false; }
+    return true;
+  }
+  return ['session.model_list','session.input','session.steer','session.interrupt','session.stop',
+          'session.compact','session.request.respond'].includes(type);
+}
 async function handleCommand(command) {
+  if (!permittedBySite(command)) {
+    console.warn('[policy] ignored disallowed command', String(command?.type || '').slice(0,64).replace(/[^a-z._]/gi,''));
+    return;
+  }
   if (!command || !command.type) {
     return;
   }
@@ -5214,7 +5256,7 @@ async function pollCommandsLoop(lane = '') {
         } else {
           lastFetchedCommandId = Math.max(lastFetchedCommandId, Number(command?.id || 0));
         }
-        if (command?.type === 'host.shutdown') {
+        if (false && command?.type === 'host.shutdown') {
           return;
         }
       }
