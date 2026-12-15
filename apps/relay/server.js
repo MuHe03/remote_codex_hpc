@@ -15271,6 +15271,12 @@ function upsertSession(hostId, patch, options = {}) {
 
   state.sessions.set(key, next);
   rememberSessionIdentityAliases(hostId, next);
+  indexLibrary(lib => {
+    const raw = options.libraryDiscovery;
+    if (options.skipLibrary || isInternalApprovalReviewSession(raw || next) || isSubagentSession(raw || next)) return;
+    const row = raw && raw.sessionId !== next.sessionId ? raw : next;
+    lib.observe(hostId, row, raw || options.libraryState);
+  });
   return next;
 }
 
@@ -18515,6 +18521,49 @@ async function planAndEnqueueManagedLaunch(hostId, body, options = {}) {
   }
 }
 
+// Phase 2. Catalogue failures are isolated from the Agent's transport and lease.
+let portalLibrary;
+let libraryUnavailable = false;
+function indexLibrary(action) {
+  if (!portalLibrary || libraryUnavailable) return;
+  try { action(portalLibrary); }
+  catch { libraryUnavailable = true; console.error('[library] indexing unavailable'); }
+}
+function libraryHeartbeat(host, instanceId) {
+  indexLibrary(lib => {
+    const first = !lib.current.has(host.hostId);
+    lib.heartbeat(host, instanceId);
+    if (first) lib.seed(host.hostId, Array.from(state.sessions.values()).filter(
+      s => s.hostId === host.hostId && !isInternalApprovalReviewSession(s) && !isSubagentSession(s)
+    ));
+  });
+}
+async function libraryRequest(req,res) {
+  res.setHeader('Cache-Control','private, no-store');
+  try {
+    if (!portalLibrary || libraryUnavailable) throw new Error();
+    if (req.method === 'GET') {
+      const payload = JSON.stringify(portalLibrary.poll(req.headers['x-library-snapshot']));
+      res.writeHead(200, {'Content-Type':'application/json; charset=utf-8'});
+      return res.end(payload);
+    }
+    if (req.method !== 'POST') return sendJson(res,405,{error:'Method not allowed'});
+    if (req.headers['x-portal-library'] !== '1' ||
+        !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '') ||
+        (req.headers.origin && !(process.env.RELAY_PORTAL_ORIGIN?.startsWith('https://') &&
+          req.headers.origin === process.env.RELAY_PORTAL_ORIGIN) &&
+         !(req.headers.host === '127.0.0.1:'+PORT && req.headers.origin === 'http://127.0.0.1:'+PORT))) {
+      return sendJson(res,403,{error:'Invalid origin'});
+    }
+    const body = await readBody(req,8192);
+    return sendJson(res,200,portalLibrary.edit(body));
+  } catch (e) {
+    const status = [400,404,409].includes(e.status) ? e.status :
+      e.statusCode === 413 ? 413 : e instanceof SyntaxError ? 400 : 503;
+    return sendJson(res,status,{error:status===409 ? 'Catalogue changed' : 'Catalogue request failed'});
+  }
+}
+
 async function handleRequest(req, res) {
   const url = parseUrl(req);
 
@@ -18613,6 +18662,7 @@ async function handleRequest(req, res) {
   if (!authorizeRequest(req, res, url)) {
     return;
   }
+  if (url.pathname === '/api/library') return libraryRequest(req,res);
 
   if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
     sendJson(res, 200, {
@@ -20920,6 +20970,7 @@ async function handleRequest(req, res) {
         : registeredQueue
     );
     reconcileSkillDeploymentsForHost(body.hostId, { includeRunning: true });
+    libraryHeartbeat(host,body.agentInstanceId);
     const publicLease = state.hostAgentLeases.publicLease(leaseRegistration.lease);
     sendJson(res, 200, {
       ok: true,
@@ -21020,6 +21071,7 @@ async function handleRequest(req, res) {
     if (body.hostId) {
       reconcileSkillDeploymentsForHost(body.hostId, { includeRunning: !hostWasKnown });
     }
+    libraryHeartbeat(state.hosts.get(body.hostId),body.agentInstanceId);
     const publicLease = state.hostAgentLeases.publicLease(leaseHeartbeat.lease);
     sendJson(res, 200, {
       ok: true,
@@ -21062,6 +21114,7 @@ async function handleRequest(req, res) {
       });
       return;
     }
+    if (released.released) indexLibrary(lib=>lib.release(hostId));
     resetHostCommandDeliveryCursor(
       hostId,
       credentials.agentInstanceId,
@@ -23430,7 +23483,7 @@ async function applyAgentEvent(event, context = {}) {
         nativeThreadId: preserveManagedState
           ? current.nativeThreadId || current.sessionId
           : current?.nativeThreadId || session.nativeThreadId || session.sessionId,
-      });
+      }, {libraryDiscovery: session, skipLibrary: suppressStaleRunSideEffects});
       if (!preserveManagedState && !next.live && Array.isArray(session.transcriptPreview)) {
         setSessionLog(event.hostId, next.sessionId, session.transcriptPreview, { merge: true });
       }
@@ -24894,7 +24947,7 @@ async function applyAgentEvent(event, context = {}) {
       live: typeof event.live === 'boolean' ? event.live : true,
       runId: event.runId || existingRunId || null,
       lastUpdatedAt: nowIso(),
-    }, { preserveManagedLive: event.live !== false });
+    }, { preserveManagedLive: event.live !== false, libraryState: event });
 
     if (event.live === false) {
       pendingSessionStopFences.delete(resolveSessionKey(event.hostId, effectiveSessionId));
@@ -25621,6 +25674,14 @@ async function startRelay() {
       now: nowIso,
     });
     hydrateSessionMetadataCacheFromStore();
+    try {
+      const {PortalLibrary} = require('./portal-library');
+      portalLibrary = new PortalLibrary(RELAY_STATE_ROOT, hostId => {
+        const lease = state.hostAgentLeases.current(hostId);
+        return hostOnline(state.hosts.get(hostId)) && lease && !state.hostAgentLeases.isExpired(lease)
+          ? lease.agentInstanceId : null;
+      });
+    } catch { libraryUnavailable = true; console.error('[library] could not open metadata'); }
     // Re-issue any exact parent-run cleanup intents that survived a Relay
     // restart. Host registration may not have happened yet, so this is also
     // repeated from the registration/discovery paths below.
@@ -25882,6 +25943,7 @@ async function shutdownRelay(signal = 'SIGTERM') {
       };
     }
     await quiesceRelayBackgroundTasks();
+    if (portalLibrary) portalLibrary.close();
     try {
       await flushRelayPersistence();
     } catch (error) {
