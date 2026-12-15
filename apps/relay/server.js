@@ -6648,6 +6648,9 @@ function authorizeLocalAgentOwnership(hostId, req) {
 }
 
 function authorizeAgentCommandPoll(hostId, req, options = {}) {
+  if (metadataHttp.reserved.has(hostId)) {
+    return {ok:false,code:'DENIED',message:'Unavailable for this host'};
+  }
   const localAuthorization = authorizeLocalAgentOwnership(hostId, req);
   if (!localAuthorization.ok) {
     return localAuthorization;
@@ -15281,6 +15284,9 @@ function upsertSession(hostId, patch, options = {}) {
 }
 
 function enqueueCommand(hostId, command, options = {}) {
+  if (metadataHttp.reserved.has(hostId)) {
+    throw Object.assign(new Error('Unavailable for this host'),{statusCode:403});
+  }
   const queue = state.commandQueues.get(hostId) || [];
   const requestedCommandId = Number(options.commandId || 0);
   const commandId = Number.isSafeInteger(requestedCommandId) && requestedCommandId > 0
@@ -18522,6 +18528,7 @@ async function planAndEnqueueManagedLaunch(hostId, body, options = {}) {
 }
 
 // Phase 2. Catalogue failures are isolated from the Agent's transport and lease.
+const metadataHttp = require('./metadata-http').metadataHttp(process.env.RELAY_METADATA_POLICY_FILE);
 let portalLibrary;
 let libraryUnavailable = false;
 function indexLibrary(action) {
@@ -18558,13 +18565,16 @@ async function libraryRequest(req,res) {
     const body = await readBody(req,8192);
     return sendJson(res,200,portalLibrary.edit(body));
   } catch (e) {
-    const status = [400,404,409].includes(e.status) ? e.status :
+    const status = [400,403,404,409].includes(e.status) ? e.status :
       e.statusCode === 413 ? 413 : e instanceof SyntaxError ? 400 : 503;
     return sendJson(res,status,{error:status===409 ? 'Catalogue changed' : 'Catalogue request failed'});
   }
 }
 
 async function handleRequest(req, res) {
+  if (metadataHttp.matches(req)) {
+    return metadataHttp.handle(req,res,RELAY_AUTH_TOKEN,libraryUnavailable ? null : portalLibrary);
+  }
   const url = parseUrl(req);
 
   if (req.method === 'OPTIONS') {
@@ -20898,6 +20908,7 @@ async function handleRequest(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/agent/register') {
     const body = await readBody(req);
+    if (metadataHttp.denyLegacy(body)) return sendJson(res,403,{ok:false,code:'DENIED'});
     if (!body.hostId) {
       sendJson(res, 400, { error: 'hostId is required' });
       return;
@@ -20987,6 +20998,7 @@ async function handleRequest(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/agent/heartbeat') {
     const body = await readBody(req);
+    if (metadataHttp.denyLegacy(body)) return sendJson(res,403,{ok:false,code:'DENIED'});
     if (state.dismissedHosts.has(body.hostId)) {
       sendJson(res, 200, {
         ok: true,
@@ -21086,6 +21098,7 @@ async function handleRequest(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/agent/release') {
     const body = await readBody(req);
+    if (metadataHttp.denyLegacy(body)) return sendJson(res,403,{ok:false,code:'DENIED'});
     const hostId = String(body.hostId || '').trim();
     if (!hostId) {
       sendJson(res, 400, { error: 'hostId is required' });
@@ -22688,6 +22701,9 @@ async function handleRequest(req, res) {
   if (req.method === 'POST' && url.pathname === '/api/agent/events') {
     const body = await readBody(req, MAX_AGENT_EVENT_BODY_BYTES);
     const events = Array.isArray(body.events) ? body.events : body.event ? [body.event] : [];
+    if (metadataHttp.denyLegacy(body) || events.some(metadataHttp.denyLegacy)) {
+      return sendJson(res,403,{ok:false,code:'DENIED'});
+    }
     const batchScope = validateAgentEventBatchScope(events);
     if (!batchScope.ok) {
       sendJson(res, 400, { error: batchScope.message, code: batchScope.code });

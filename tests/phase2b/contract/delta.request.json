@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "mode": "metadata-only",
+  "hostId": "demo-g1-home",
+  "serverId": "demo",
+  "profileId": "home",
+  "nodeId": "g1",
+  "agentInstanceId": "10000000-0000-4000-8000-000000000001",
+  "type": "session.discovery",
+  "seq": 3,
+  "batchId": "30000000-0000-4000-8000-000000000003",
+  "scanId": "20000000-0000-4000-8000-000000000002",
+  "sync": "delta",
+  "page": 1,
+  "final": true,
+  "sessions": [
+    {
+      "sessionId": "40000000-0000-4000-8000-000000000001",
+      "projectId": "demo-project",
+      "observedAt": "2026-12-15T00:05:00.000Z",
+      "runtimeStatus": "running",
+      "runtimeEvidence": "local_runner",
+      "evidenceAt": "2026-12-15T00:04:58.000Z",
+      "writerActive": true
+    }
+  ]
+}

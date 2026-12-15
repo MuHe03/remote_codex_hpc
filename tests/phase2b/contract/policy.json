@@ -1,0 +1,14 @@
+{
+  "demo-g1-home": {
+    "mode": "metadata-only",
+    "fingerprint": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "serverId": "demo",
+    "profileId": "home",
+    "nodeId": "g1",
+    "projectIds": [
+      "demo-project",
+      "analysis"
+    ],
+    "defaultProject": "demo-project"
+  }
+}

@@ -2,6 +2,7 @@
 // No reference to command queues, runners, transcript stores, connectors or HPC files.
 const { DatabaseSync } = require('node:sqlite');
 const { createHash } = require('node:crypto');
+const { MetadataStore,sourceQuery,summarize }=require('./metadata-store');
 const { join } = require('node:path');
 const key = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const uuid = value => typeof value === 'string' &&
@@ -35,6 +36,7 @@ class PortalLibrary {
     this.lease=liveLease;
     this.current=new Map();
     this.runtime=new Map();
+    this.lastPoll=null;
     this.db=new DatabaseSync(join(root,'portal-library.sqlite'));
     this.db.exec(`
       PRAGMA trusted_schema=OFF;
@@ -57,6 +59,7 @@ class PortalLibrary {
       INSERT INTO version SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM version);
     `);
     this.sql=new Map();
+    this.metadata=new MetadataStore(this);
   }
   stmt(sql) {
     if (!this.sql.has(sql)) this.sql.set(sql,this.db.prepare(sql));
@@ -85,12 +88,14 @@ class PortalLibrary {
         DO UPDATE SET heartbeat=excluded.heartbeat`).run(id,instanceId,t,t);
       // This object identifies a continuous registration, even across a repeated instance ID.
       if (!prev || prev.id!==id || prev.instanceId!==instanceId) {
+        this.lastPoll=null;
         this.current.set(host.hostId,{id,instanceId,heartbeat:t,saved:t});
       } else prev.heartbeat=prev.saved=t;
     } else prev.heartbeat=t;
     return id;
   }
   release(hostId) {
+    this.lastPoll=null;
     this.current.delete(hostId);
   }
   // Seed historical records only if there is no ambiguity about the home.
@@ -108,6 +113,7 @@ class PortalLibrary {
   observe(hostId,s,raw=null,seed=false) {
     const cur=this.current.get(hostId);
     if (!cur || !s || typeof s.sessionId!=='string' || !s.sessionId || s.sessionId.length>512) return;
+    this.lastPoll=null;
     const id=key('source',cur.id,s.sessionId);
     const prev=this.stmt('SELECT * FROM sources WHERE id=?').get(id);
     // Upstream also synthesizes nativeThreadId from sessionId. Never infer proof from it.
@@ -128,12 +134,16 @@ class PortalLibrary {
         .run(id,cur.id,s.sessionId,title,updated,candidate,confirmed,evidence,reportedBy);
     }
     if (!seed) {
-      const live=s.live===true;
-      const prior=this.runtime.get(id);
-      const retain=live && !raw && prior?.registration===cur && prior.live && prior.explicit;
-      const writer=live && (retain ? prior.writer : typeof raw?.writerActive==='boolean' ? raw.writerActive :
-        !s.readOnly && s.source==='managed' && !['idle','stopped','finished','failed','ended'].includes(s.state));
-      this.runtime.set(id,{registration:cur,live,writer,explicit:retain || typeof raw?.writerActive==='boolean'});
+      // Legacy rows never imply a writer from managed state, mtime or agent presence.
+      const live=raw?.live===true && s.live===true && s.source==='managed' && !s.readOnly;
+      const status=live?'running':'unknown';
+      const at=this.clock();
+      const last=this.runtime.get(id);
+      if(raw || !s.live || last?.registration!==cur){
+        this.runtime.set(id,{registration:cur,at,expires:at+60000,status,
+          createdAt:Date.parse(s.createdAt)||null,activity:timeOf(s)||null,
+          writer:live && typeof raw?.writerActive==='boolean'?raw.writerActive:null});
+      }
     }
   }
   labelId(...ids) { return key('label',...ids); }
@@ -141,30 +151,41 @@ class PortalLibrary {
     this.stmt('INSERT INTO labels VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name')
       .run(this.labelId(...ids),label(name));
   }
-  view() {
+  context() {
     const labels=new Map(this.stmt('SELECT * FROM labels').all().map(x=>[x.id,x.name]));
     const name=(...ids)=>labels.get(this.labelId(...ids)) || '';
-    const origins=this.stmt('SELECT * FROM origins ORDER BY hostId,id').all();
+    const now=this.clock();
+    const origins=this.stmt('SELECT o.*,m.origin IS NOT NULL AS metadataOnly FROM origins o LEFT JOIN meta_stream m ON m.origin=o.id ORDER BY o.hostId,o.id').all();
     for (const o of origins) {
       const cur=this.current.get(o.hostId);
       const lease=this.lease(o.hostId);
       const active=cur?.id===o.id && cur?.instanceId===o.instanceId;
       if (active) o.heartbeat=cur.heartbeat;
-      o.online=Boolean(active && lease && lease===o.instanceId);
-      o.serverName=name(o.serverId);
-      o.profileName=name(o.serverId,o.profileId);
-      o.projectName=name(o.serverId,o.profileId,o.defaultProject);
+      o.metadataOnly=Boolean(o.metadataOnly);
+      o.online=o.metadataOnly?Boolean(this.metadata.lease(o.id,now)):Boolean(active && lease && lease===o.instanceId);
+      o.serverName=name(o.serverId)||o.serverId||'';
+      o.profileName=name(o.serverId,o.profileId)||o.profileId||'';
+      o.projectName=name(o.serverId,o.profileId,o.defaultProject)||o.defaultProject||'';
     }
+    return {origins,name,now,revision:this.stmt('SELECT v FROM version').get().v,expires:Infinity};
+  }
+  view(ctx=this.context()) {
+    const {origins,name,now,revision}=ctx;
     const byOrigin=new Map(origins.map(o=>[o.id,o]));
     const groups=new Map();
     const notes=new Map(this.stmt('SELECT * FROM notes').all().map(n=>[n.id,n]));
-    for (const s of this.stmt('SELECT * FROM sources ORDER BY updated DESC,id').iterate()) {
+    for (const s of this.stmt(sourceQuery).iterate()) {
       const o=byOrigin.get(s.origin);
       const id=identity(s,o);
       const pending=!s.confirmed || !o.serverId;
       const run=this.runtime.get(s.id);
-      const running=Boolean(o.online && run?.registration===this.current.get(o.hostId) && run.live);
-      const src={...s,running,writer:running && run.writer,explicit:running && run.explicit};
+      const src=this.metadata.project(s,o,run && {...run,valid:run.registration===this.current.get(o.hostId)},now);
+      if(src.runtimeStatus!=='unknown')ctx.expires=Math.min(ctx.expires,o.metadataOnly?s.expiresAt:run.expires);
+      if(!o.metadataOnly){
+        src.createdAt=run?.createdAt??null;
+        src.lastActivityAt=run?.activity??(s.updated||null);
+        src.lastObservedAt=run?.at??null;
+      }
       if (!groups.has(id)) groups.set(id,{id,pending,title:s.title,updated:s.updated,
         thread:pending?'':s.confirmed, sources:[],note:notes.get(id)});
       const g=groups.get(id);
@@ -178,19 +199,30 @@ class PortalLibrary {
       const o=byOrigin.get(g.sources[0].origin);
       const note=g.note ? JSON.parse(g.note.data) : {...emptyNote};
       delete g.note;
-      const writers=new Set(g.sources.filter(s=>s.writer).map(s=>byOrigin.get(s.origin).nodeId || s.origin));
-      const defaults=[...new Set(g.sources.map(s=>byOrigin.get(s.origin).defaultProject).filter(Boolean))];
+      const status=summarize(g.sources);
+      const defaults=[...new Set(g.sources.map(s=>s.projectId||byOrigin.get(s.origin).defaultProject).filter(Boolean))];
       const projectId=note.projectId || (defaults.length===1?defaults[0]:'');
       items.push({...g,...note,assignedProject:note.projectId,serverId:o.serverId,profileId:o.profileId,projectId,
-        projectName:name(o.serverId,o.profileId,projectId) || note.projectName,
-        running:g.sources.some(s=>s.running), conflict:writers.size>1});
+        projectName:name(o.serverId,o.profileId,projectId) || note.projectName || projectId,
+        projectIds:defaults,
+        ...(defaults.length>1 && !note.projectId ? {projectNames:defaults.map(p=>name(o.serverId,o.profileId,p)||p)} : {}),
+        ...status,running:status.runtimeStatus==='running', conflict:status.writerConflict});
     }
-    return {revision:this.stmt('SELECT v FROM version').get().v,origins,items};
+    return {revision,origins,items};
   }
   // Heartbeats update per-host timestamps without re-sending an unchanged list.
   poll(previous) {
-    const snapshot=this.view();
+    // Cache only a digest. Check both lease transitions and evidence expiry
+    // even when no new event arrives. No catalogue rows are retained here.
+    const ctx=this.context();
+    const state=key(ctx.revision,ctx.origins.map(o=>[o.id,o.instanceId,o.online,o.defaultProject]));
+    const last=this.lastPoll;
+    if(last && previous===last.stamp && last.state===state && ctx.now>=last.at && ctx.now<last.expires){
+      return {revision:ctx.revision,origins:ctx.origins,stamp:previous};
+    }
+    const snapshot=this.view(ctx);
     const stamp=key('items',snapshot.revision,snapshot.items);
+    this.lastPoll={stamp,state,at:ctx.now,expires:ctx.expires};
     if (previous===stamp) delete snapshot.items;
     return {...snapshot,stamp};
   }
@@ -206,6 +238,7 @@ class PortalLibrary {
       if (body.action==='bind') {
         allowed(['serverId','profileId','nodeId','projectId','serverName','profileName','projectName']);
         check(origin,404);
+        check(!origin.metadataOnly || (origin.nodeId===body.nodeId && origin.defaultProject===body.projectId),403);
         const server=slug(body.serverId),profile=slug(body.profileId),project=slug(body.projectId);
         // Stable IDs are not editable labels. Never silently re-parent a known home.
         check(!origin.serverId || (server===origin.serverId && profile===origin.profileId),409);

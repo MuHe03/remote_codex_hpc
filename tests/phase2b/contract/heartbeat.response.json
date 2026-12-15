@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "version": 1,
+  "mode": "metadata-only",
+  "nextSeq": 2,
+  "openScan": {
+    "scanId": "20000000-0000-4000-8000-000000000001",
+    "sync": "full",
+    "nextPage": 2
+  },
+  "fullComplete": false
+}

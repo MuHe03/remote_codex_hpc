@@ -1,0 +1,46 @@
+'use strict';
+// Opening the unmodified r1 module never opens a live database.
+const R1=require(require('node:path').resolve(process.env.R1_LIBRARY)).PortalLibrary;
+const V1=require('../../../apps/relay/portal-library.js').PortalLibrary;
+const {fixture,clock,policy}=require('../contract/test-contract.cjs');
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const root=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'v1-upgrade-'));
+const row=fixture('full-1.request').sessions[0];
+const hostId='old-lab';
+let db;
+const open=Class=>{db=new Class(root,()=>null,()=>clock);};
+const edit=op=>db.edit({...op,revision:db.view().revision});
+const read=()=>db.view().items.find(s=>s.thread===row.nativeThreadId);
+open(R1);
+const id=db.heartbeat({hostId,codexHome:'/synthetic/home'},'initial');
+edit({action:'bind',id,serverId:'demo',serverName:'Demo',profileId:'home',profileName:'Lab',nodeId:'lab',projectId:'analysis',projectName:'Analysis'});
+const old={...row,sessionId:'original',title:'Synthetic',updatedAt:row.createdAt};
+db.observe(hostId,old,old);
+const identity=read().id;
+for(const action of ['archived','favorite'])edit({action,value:true,id:identity});
+edit({action:'edit',id:identity,alias:'My label'});
+function intact(){
+ const s=read();
+ assert(s.id===identity&&s.alias==='My label'&&s.favorite&&s.archived);
+ assert.equal(db.db.prepare('pragma integrity_check').get().integrity_check,'ok');
+ assert.equal(db.db.prepare('pragma foreign_key_check').all().length,0);
+}
+const oldTables=db.db.prepare("SELECT name,sql FROM sqlite_master WHERE type='table'").all();
+intact();
+db.close();
+open(V1);intact();
+for(const t of oldTables)assert.equal(db.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(t.name).sql,t.sql);
+db.metadata.ingest('register',fixture('register.request'),policy);
+for(const p of ['full-1','full-2'])db.metadata.ingest('events',fixture(p+'.request'),policy);
+intact();
+assert.equal(read().sources.length,2);
+assert.equal(read().projectIds.length,2);
+assert(read().projectNames.includes('Analysis'));
+assert.equal(db.view().items.length,2);
+db.close();
+open(R1);intact();db.close();
+open(V1);intact();
+assert.equal(db.metadata.ingest('register',fixture('register.request'),policy).nextSeq,3);
+assert.equal(read().sources.length,2);
+db.close();
+console.log('PASS synthetic r1 -> v1 -> r1 read -> v1, original table definitions, identity, classification, aliases, archived, favourite, progress, SQLite integrity');

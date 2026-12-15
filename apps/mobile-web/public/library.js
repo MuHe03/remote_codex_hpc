@@ -75,7 +75,8 @@
   let updating=false, timer, fetching=false;
   const expanded=new Set(), folded=new Set();
   const pathOf=o=>[o.serverId||'',o.profileId||'',o.projectId||o.defaultProject||''];
-  const match=(row,path)=>path.every((v,i)=>pathOf(row)[i]===v);
+  const match=(row,path)=>path.every((v,i)=>i===2 && row.projectNames
+    ? row.projectIds.includes(v) : pathOf(row)[i]===v);
   const oFor=s=>origins.get(s.origin);
   const nodeKey=o=>JSON.stringify([o.serverId,o.nodeId||o.hostId]);
   const nodeName=o=>o.nodeId||o.hostId;
@@ -112,7 +113,12 @@
       }
     }
     data.origins.forEach(o=>insert(o,o));
-    data.items.forEach(g=>insert(g,oFor(g.sources[0])));
+    for(const g of data.items){
+      const o=oFor(g.sources[0]);
+      if(g.projectNames)g.projectIds.forEach((p,i)=>insert({serverId:g.serverId,profileId:g.profileId,
+        projectId:p,projectName:g.projectNames[i]},o));
+      else insert(g,o);
+    }
     function walk(part,base){
       for (const [id,b] of [...part].sort((a,b)=>a[1].name.localeCompare(b[1].name))){
         const path=[...base,id], code=JSON.stringify(path);
@@ -190,7 +196,7 @@
     h.append(open,star,tool('编辑名称及项目','edit',()=>edit(g)),archive);
     const first=oFor(g.sources[0]);
     const meta=el('div','lib-meta');
-    meta.append(el('span','',[first.serverName||'待分类',first.profileName||'未绑定',g.projectName||'未分配项目'].join(' / ')),
+    meta.append(el('span','',[first.serverName||'待分类',first.profileName||'未绑定',g.projectNames?.join('、')||g.projectName||'未分配项目'].join(' / ')),
       el('time','',fmt(g.updated)));
     const line=el('div','lib-line');
     const current=g.sources.filter(s=>s.running);
@@ -198,19 +204,23 @@
     if (g.pending) line.append(el('span','lib-warn','身份待确认'));
     if (g.archived) line.append(el('span','lib-pill','已归档'));
     if (current.length) line.append(el('span','lib-on','运行中 · '+unique(current.map(s=>nodeName(oFor(s)))).join('、')));
-    else line.append(el('span','lib-sub','历史 · '+nodeName(first)));
+    else line.append(el('span','lib-sub',g.runtimeStatus==='stopped'?'已停止':'运行状态未知'));
     const online=g.sources.filter(s=>oFor(s).online).length;
     line.append(el('span',online?'lib-on':'lib-sub',online+'/'+g.sources.length+' 来源在线'));
     const id=el('code','lib-id',g.thread||g.sources[0].sessionId);
     line.append(id); box.append(h,meta,line);
     if (expanded.has(g.id)){
-      if (g.conflict) box.append(el('p','lib-bad','多个节点报告写入或活跃运行，请在原节点核实。会话库不会接管或停止任务。'));
+      if (g.conflict) box.append(el('p','lib-bad','多个物理节点同时报告有效写入，请在原节点核实。会话库不会接管或停止任务。'));
       for (const s of g.sources){
         const o=oFor(s), part=el('section','lib-source');
-        part.append(el('strong','',nodeName(o)+' · '+(o.online?'在线':'离线')+' · '+(s.writer?(s.explicit?'报告写入':'可能写入'):s.running?'运行中':'无已确认运行')),
+        part.append(el('strong','',nodeName(o)+' · '+(o.online?'在线':'离线')+' · '+(s.running?'运行中':s.runtimeStatus==='stopped'?'已停止':'运行未知')+' · '+(s.writerActive==null?'写入未知':s.writerActive?'正在写入':'未写入')),
           el('span','','Host '+o.hostId+' · Agent '+(o.instanceId||'未知')),
           el('span','','最后心跳 '+fmt(o.heartbeat)+' · 更新 '+fmt(s.updated)),
-          el('span','','Session ID '+s.sessionId),el('span','','原始标题 '+s.title));
+          el('span','','Session ID '+s.sessionId),el('span','',(o.metadataOnly?'自动标签 ':'原始标题 ')+s.title));
+        if(o.metadataOnly){
+          part.append(el('span','','元数据 · '+s.projectId+' · '+(s.presence==='not_seen'?'上次全量未发现':'已观察')+' · '+fmt(s.lastObservedAt)),
+            el('span','','创建 '+fmt(s.createdAt)+' · 最近活动 '+fmt(s.lastActivityAt)+' '+(s.activitySource||'')));
+        }
         if (s.reportedBy && s.reportedBy!==o.instanceId) part.append(el('span','','上次报告实例 '+s.reportedBy));
         if (s.candidate) part.append(el('span','',(s.confirmed?'已确认 · '+s.proof:'待核实 UUID')+' · '+s.candidate));
         if (s.candidate && !s.confirmed) part.append(btn('核验原生 UUID',()=>confirmThread(s),'lib-link'));
@@ -263,8 +273,8 @@
     const fields=[['serverId','Server ID',o.serverId],['serverName','服务器名称',o.serverName],
       ['profileId','Profile ID',o.profileId],['profileName','CODEX_HOME 显示名',o.profileName],
       ['nodeId','物理节点 ID',o.nodeId],['projectId','默认项目 ID',o.defaultProject],['projectName','默认项目名称',o.projectName]];
-    fields.forEach((a,i)=>{a[2]=a[2]||'';a.push(true,!!o.serverId && [0,2].includes(i));});
-    const f=form('管理来源',('')+'相同服务器与同一逻辑 CODEX_HOME 才能共用一对 ID。首次保存后这两个 ID 固定，改名对同 ID 生效。',
+    fields.forEach((a,i)=>{a[2]=a[2]||'';a.push(true,(!!o.serverId && [0,2].includes(i)) || (o.metadataOnly && [4,5].includes(i)));});
+    const f=form('管理来源',(o.metadataOnly?'来源映射由协议授权固定，仅可改显示名。':'')+'相同服务器与同一逻辑 CODEX_HOME 才能共用一对 ID。首次保存后这两个 ID 固定，改名对同 ID 生效。',
       fields,v=>({id:o.id,action:'bind',...v}));
     const l=el('label','','Host / 环境'),select=el('select');
     for(const x of data.origins) select.add(new Option(x.hostId+' · '+x.id.slice(0,7)+(x.online?' 在线':' 离线'),x.id));
@@ -275,11 +285,11 @@
   function edit(g){
     const fields=[['alias','会话别名（留空恢复标题）',g.alias,false]];
     if (g.serverId) fields.push(['projectId','项目 ID（留空使用来源默认值）',g.assignedProject,false],['projectName','项目名称',g.assignedProject?g.projectName:'',false]);
-    form('编辑会话',g.serverId?'当前项目为 '+(g.projectName||'未分配')+'。项目 ID 在当前 Profile 内有效，同 ID 名称同步更新。':'请先在管理来源中绑定 Profile，再指定项目。',
+    form('编辑会话',g.serverId?'当前项目为 '+(g.projectNames?.join('、')||g.projectName||'未分配')+'。项目 ID 在当前 Profile 内有效，同 ID 名称同步更新。':'请先在管理来源中绑定 Profile，再指定项目。',
       fields,v=>v.projectId&&!v.projectName?null:{action:'edit',id:g.id,...v});
   }
   function confirmThread(s) {
-    form('核验原生 UUID','请从可信的原始 session_meta.id 或 thread.id 独立核实后输入。相同 Server 和 Profile 内会合并已确认来源。不能凭标题、路径或相似内容确认。',
+    form('核验原生 UUID','请从可信的原始 session_meta.payload.id 或 thread.id 独立核实后输入。相同 Server 和 Profile 内会合并已确认来源。不能凭标题、路径或相似内容确认。',
       [['uuid','确认的原生 thread UUID','']],v=>v.uuid.toLowerCase()===s.candidate?{action:'confirm',id:s.id,...v}:null);
   }
   async function save(op,version=revision,msg=alerts){
