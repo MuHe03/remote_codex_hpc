@@ -60,6 +60,7 @@ class PortalLibrary {
     `);
     this.sql=new Map();
     this.metadata=new MetadataStore(this);
+    this.pages=new (require('./catalog-pages').CatalogPages)(this,identity);
   }
   stmt(sql) {
     if (!this.sql.has(sql)) this.sql.set(sql,this.db.prepare(sql));
@@ -140,6 +141,7 @@ class PortalLibrary {
       const at=this.clock();
       const last=this.runtime.get(id);
       if(raw || !s.live || last?.registration!==cur){
+        this.pages.mark(id);
         this.runtime.set(id,{registration:cur,at,expires:at+60000,status,
           createdAt:Date.parse(s.createdAt)||null,activity:timeOf(s)||null,
           writer:live && typeof raw?.writerActive==='boolean'?raw.writerActive:null});
@@ -148,6 +150,7 @@ class PortalLibrary {
   }
   labelId(...ids) { return key('label',...ids); }
   name(ids,name) {
+    if(ids.length===3 && this.stmt("SELECT name FROM labels WHERE id=?").get(this.labelId(...ids))?.name!==name)this.stmt('INSERT OR IGNORE INTO dirty SELECT sid FROM links WHERE id IN (SELECT id FROM membership WHERE project=?)').run(ids[2]);
     this.stmt('INSERT INTO labels VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name')
       .run(this.labelId(...ids),label(name));
   }
@@ -169,18 +172,26 @@ class PortalLibrary {
     }
     return {origins,name,now,revision:this.stmt('SELECT v FROM version').get().v,expires:Infinity};
   }
-  view(ctx=this.context()) {
+  view(ctx=this.context(),group=null) {
     const {origins,name,now,revision}=ctx;
     const byOrigin=new Map(origins.map(o=>[o.id,o]));
     const groups=new Map();
-    const notes=new Map(this.stmt('SELECT * FROM notes').all().map(n=>[n.id,n]));
-    for (const s of this.stmt(sourceQuery).iterate()) {
+    const where=' WHERE s.id IN (SELECT sid FROM links WHERE id IN (SELECT value FROM json_each(?))) ORDER BY';
+    const selected=group?this.stmt(sourceQuery.replace(' ORDER BY',where)).all(group):null;
+    const rows=selected||this.stmt(sourceQuery).iterate();
+    const keys=selected&&JSON.stringify([...JSON.parse(group),...selected.map(s=>key('pending',s.id))]);
+    const notes=new Map((keys?this.stmt('SELECT * FROM notes WHERE id IN (SELECT value FROM json_each(?))').all(keys):
+      this.stmt('SELECT * FROM notes').all()).map(n=>[n.id,n]));
+    for (const s of rows) {
       const o=byOrigin.get(s.origin);
       const id=identity(s,o);
       const pending=!s.confirmed || !o.serverId;
       const run=this.runtime.get(s.id);
       const src=this.metadata.project(s,o,run && {...run,valid:run.registration===this.current.get(o.hostId)},now);
-      if(src.runtimeStatus!=='unknown')ctx.expires=Math.min(ctx.expires,o.metadataOnly?s.expiresAt:run.expires);
+      if(src.runtimeStatus!=='unknown'){
+        Object.defineProperty(src,'until',{value:o.metadataOnly?s.expiresAt:run.expires});
+        ctx.expires=Math.min(ctx.expires,src.until);
+      }
       if(!o.metadataOnly){
         src.createdAt=run?.createdAt??null;
         src.lastActivityAt=run?.activity??(s.updated||null);
@@ -228,8 +239,10 @@ class PortalLibrary {
   }
   edit(body) {
     check(body && typeof body==='object' && !Array.isArray(body));
+    const ctx=this.pages.sync();
+    check(typeof body.id==='string' && /^[0-9a-f]{64}$/.test(body.id));
     return this.transaction(()=>{
-      const snapshot=this.view();
+      const snapshot=this.view(ctx,JSON.stringify([body.id]));
       check(body.revision===snapshot.revision,409);
       const rev=body.revision+1;
       const origin=snapshot.origins.find(o=>o.id===body.id);

@@ -67,7 +67,12 @@ class MetadataStore {
     }
     if(action==='events'){
       const result=this.lib.transaction(()=>this.page(origin,b,cur,now));
-      if(!result.duplicate)this.lib.lastPoll=null;
+      if(!result.duplicate){
+        this.lib.lastPoll=null;
+        this.lib.pages.sync();
+        // A completed empty full scan can change presence without touching sources.
+        this.lib.pages.seq++;
+      }
       return result;
     }
     const progress=this.lib.transaction(()=>{

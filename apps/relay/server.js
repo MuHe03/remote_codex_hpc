@@ -18550,7 +18550,7 @@ async function libraryRequest(req,res) {
   try {
     if (!portalLibrary || libraryUnavailable) throw new Error();
     if (req.method === 'GET') {
-      const payload = JSON.stringify(portalLibrary.poll(req.headers['x-library-snapshot']));
+      const payload = JSON.stringify(portalLibrary.pages.request(parseUrl(req).searchParams,req.headers['x-library-snapshot']));
       res.writeHead(200, {'Content-Type':'application/json; charset=utf-8'});
       return res.end(payload);
     }
