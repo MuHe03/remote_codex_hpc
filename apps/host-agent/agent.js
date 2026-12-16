@@ -5458,9 +5458,9 @@ async function main() {
   console.log(`[agent] host ${HOST_ID} connecting to ${RELAY_URL}`);
   console.log(`[agent] codex home ${CODEX_HOME}`);
   ensureManagedAgentOwnershipMarker();
-  initializeRecoveredCodexUpdate();
+  if (!limitedMode) initializeRecoveredCodexUpdate();
 
-  const overlayCleanup = CLEAN_LEGACY_MANAGED_OVERLAYS
+  const overlayCleanup = limitedMode ? { removed: 0, diagnostics: [], errors: [] } : CLEAN_LEGACY_MANAGED_OVERLAYS
     ? cleanupStaleApiProfileCodexHomes(CODEX_HOME, {
       // This opt-in is an operator attestation that all previous Agents and
       // app-servers using this CODEX_HOME have already stopped.
