@@ -15,6 +15,14 @@ function fit(list,measure,max=262144){
 }
 function state(c,provision=false){
   must(authorized(c),'DENIED');
+  return openState(c,provision);
+}
+// Distinct capability. A remote grant cannot authorize loopback transport.
+function syntheticState(c,provision=false){
+  must(require('./synthetic/approval.cjs').authorized(c),'DENIED');
+  return openState(c,provision);
+}
+function openState(c,provision){
   const p=c.policy,base=c.state+'/'+p.hostId;
   function check(file){
     const st=fs.lstatSync(file);
@@ -163,4 +171,4 @@ function state(c,provision=false){
   }
   return {close,prepare,reconcile,page,sent,split,ack,get,paused:x=>set('paused',x),file};
 }
-module.exports={state,fit};
+module.exports={state,fit,syntheticState};
