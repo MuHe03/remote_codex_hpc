@@ -1,0 +1,16 @@
+{
+  "source": {
+    "hostId": "lab-index-01",
+    "nodeId": "node-01",
+    "role": "index",
+    "requests": 120,
+    "serverId": "lab-synthetic",
+    "profileId": "profile-a",
+    "projectIds": ["project-a", "project-b", "unclassified"]
+  },
+  "count": 101,
+  "defaultWindowMs": 600000,
+  "maxWindowMs": 1800000,
+  "heartbeatMs": 30000,
+  "minimumRemainingMs": 60000
+}

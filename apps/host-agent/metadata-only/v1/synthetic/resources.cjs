@@ -36,11 +36,14 @@ function create(hostId,count){
   put('request.json',JSON.stringify(request,null,2)+'\n');
   return dir;
 }
+function checkData(dir,run,count,digest){
+  const expected=generate(run,count);
+  must(sha(expected)===digest&&read(dir,'generated.ndjson',1024*1024).equals(expected),'DATA');
+}
 function records(g){
   must(authorized(g),'DENIED');
   if(g.role==='node')return null;
-  const expected=generate(g.run,g.count);
-  must(sha(expected)===g.digest&&read(g.dir,'generated.ndjson',1024*1024).equals(expected),'DATA');
+  checkData(g.dir,g.run,g.count,g.digest);
   // Only regenerated values reach the model. No supplied file is parsed as history.
   const p=g.policy;
   const profile={profileId:p.profileId,projects:new Set(p.projectIds)};
@@ -87,4 +90,4 @@ function budget(g){
     return {reserve,left,first:q.started===0,used:()=>q.spent,close:()=>db.close()};
   }catch(e){db.close();throw e;}
 }
-module.exports={create,records,budget};
+module.exports={checkData,create,records,budget};
