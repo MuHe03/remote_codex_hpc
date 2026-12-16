@@ -1,5 +1,7 @@
 # Reproduce the offline checks
 
+For the signed Synthetic Sender, use the [Phase 2C-3B joint suite](tests/joint/README.md). The procedure below remains a regression for the earlier loopback client. On the current Gateway it also checks separate source allowances and release capacity.
+
 Use an isolated disposable network namespace with only loopback, a non-root test identity, a temporary home and private temporary storage. Make this source tree and a separately verified Sender tree readable there. Provide Node 24, iproute2, Python 3, OpenSSL and a POSIX shell. No site storage or deployment credentials are inputs. Do not run a site Agent.
 
 The reviewed server parent is `1df54ecfcff4fbcdda8c4a7055429f71e3f4f2ce`. The reviewed Sender tree is `apps/host-agent/metadata-only` from `069bc2178a97a5a732eb1fa0b44c157c49826d84`. All 43 Sender files matched. Use `SENDER_ROOT` to point to the separate repository root. If omitted, the test looks in this repository. The offline fixture generator creates ephemeral client and server keys, a private Sender queue and a synthetic history under a fresh temporary directory. The harness never edits the Sender checkout.

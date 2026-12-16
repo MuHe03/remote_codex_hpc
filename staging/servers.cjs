@@ -34,23 +34,68 @@ function equal(a,b) {
   return x.length===y.length && crypto.timingSafeEqual(x,y);
 }
 
-// A single global budget across all certificates and all four operations.
+// A restart must use the original nonempty file. Refuse adoption of older
+// or partly provisioned state instead of initializing a second budget.
+function checkState(c,dir,name) {
+  const db=path.join(dir,name);
+  const seal=path.join(dir,'state.seal');
+  function binding() {
+    const st=fs.lstatSync(db,{bigint:true});
+    requireThat(st.isFile() && st.size>0n && st.nlink===1n);
+    return digest([digest(JSON.stringify(c)),name,st.dev,st.ino,st.birthtimeNs].join('/'));
+  }
+  if(fs.existsSync(seal)) {
+    requireThat(fs.readFileSync(seal,'utf8')===binding());
+    return ()=>{};
+  }
+  requireThat(fs.readdirSync(dir).length===0);
+  return ()=>fs.writeFileSync(seal,binding(),{flag:'wx',mode:0o600});
+}
+
+// Keep the global ceiling and each independent allowance in the same row.
+// An Index identity cannot spend Node slots, even with a nonconforming client.
 // Commit the debit before parsing the request. A crash may consume a slot.
 function gateway(c,files,dir,port) {
   const tls=serverTLS(c,files), {pins}=policies(c,files);
   const key=secret(files,'link-secret');
+  const seal=checkState(c,dir,'budget.sqlite');
   const db=new DatabaseSync(path.join(dir,'budget.sqlite'));
   const fingerprint=digest(JSON.stringify(c));
-  db.exec('PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS budget(id INTEGER PRIMARY KEY CHECK(id=1), config TEXT, used INTEGER)');
-  db.prepare('INSERT OR IGNORE INTO budget VALUES(1,?,0)').run(fingerprint);
-  requireThat(db.prepare('SELECT config FROM budget').get().config===fingerprint);
-  const debit=db.prepare('UPDATE budget SET used=used+1 WHERE id=1 AND used<? RETURNING used');
+  const nodeShare=c.sources===3 ? Math.floor(c.requests*3/10) : 0;
+  const limitsByNode=[c.requests-2*nodeShare,nodeShare,nodeShare];
+  const debits=new Map();
+  try {
+    db.exec(`PRAGMA synchronous=FULL;
+      CREATE TABLE IF NOT EXISTS budget(
+        id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL, used INTEGER NOT NULL,
+        idx INTEGER NOT NULL, n2 INTEGER NOT NULL, n3 INTEGER NOT NULL,
+        CHECK (idx>=0 AND n2>=0 AND n3>=0 AND used=idx+n2+n3)
+      ) STRICT`);
+    if(!fs.existsSync(path.join(dir,'state.seal')))
+      db.prepare('INSERT INTO budget VALUES(1,?,0,0,0,0)').run(fingerprint);
+    const stored=db.prepare('SELECT config,idx,n2,n3 FROM budget').get();
+    requireThat(stored.config===fingerprint);
+    seal();
+    for (const [i,column] of ['idx','n2','n3'].entries()) {
+      const allowance=limitsByNode[i];
+      requireThat(stored[column]<=allowance);
+      const charge=db.prepare(`UPDATE budget SET used=used+1, ${column}=${column}+1
+        WHERE id=1 AND used<? AND ${column}<? RETURNING used`);
+      debits.set('node-0'+(i+1),req=>{
+        const release=req.method==='POST' && req.url===wire.prefix+'release';
+        return charge.get(c.requests,allowance-(release?0:1));
+      });
+    }
+  } catch(e) {
+    db.close();
+    throw e;
+  }
   const s=https.createServer({...options,...tls,requestCert:true,rejectUnauthorized:true},(req,res)=>{
     try {
       const sock=req.socket;
       requireThat(active(c) && sock.authorized && sock.localAddress===c.vip && c.egress.includes(sock.remoteAddress));
       const policy=pins.get(digest(sock.getPeerCertificate().raw));
-      requireThat(policy && debit.get(c.requests));
+      requireThat(policy && debits.get(policy.nodeId)?.(req));
       return forwardMetadata(req,res,policy,key,port,c.vip);
     } catch {
       req.resume();
@@ -75,10 +120,12 @@ const libraryURL = url => /^\/api\/library(?:\?[^#]*)?$/.test(url);
 function relay(c,files,dir) {
   const key=secret(files,'link-secret'), web=secret(files,'web-secret');
   requireThat(web!==key);
+  const seal=checkState(c,dir,'portal-library.sqlite');
   const file=path.join(dir,'policies.json');
   fs.writeFileSync(file,policies(c,files).data,{mode:0o600});
   const transport=metadataHttp(file);
   const lib=new PortalLibrary(dir,()=>null);
+  seal();
   const ingest=(op,b,p)=>{
     wire.check(active(c),'DENIED');
     if(op==='events') {
