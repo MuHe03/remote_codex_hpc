@@ -57,6 +57,8 @@ function request(dir){
   must(same(Object.keys(req).sort(),['binding','count','digest','run','source'])&&
     same(req.source,plan(host))&&req.count===101&&typeof req.run==='string'&&
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(req.run),'REQUEST');
+  const expected={run:req.run,source:plan(host),count:101,binding:req.binding,digest:req.digest};
+  must(raw.equals(Buffer.from(JSON.stringify(expected,null,2)+'\n')),'REQUEST_BYTES');
   must(binding(dir,host)===req.binding,'BINDING');
   checkData(dir,req.run,req.count,req.digest);
   return {req,raw};
