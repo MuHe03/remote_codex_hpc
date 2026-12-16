@@ -47,6 +47,9 @@ function main() {
   ok(dir==='/var/lib/'+c.id+'-'+role && fs.statSync(dir).uid===process.getuid());
   const [n,addr]=bindings[role];
   const server=role==='portal' ? servers.portal(c,files,port) : servers[role](c,files,dir,port);
+  listenUntil(server,c,dir,n,addr);
+}
+function listenUntil(server,c,dir,n,addr) {
   const record=state=>fs.appendFileSync(path.join(dir,'service.log'),Date.now()+' '+process.pid+' '+state+'\n',{mode:0o600});
   const stop=()=>{
     record('stopping');
@@ -63,6 +66,9 @@ function refuse() {
   console.error('Staging refused or stopped after a local failure');
   process.exit(1);
 }
-process.on('uncaughtException',refuse);
-process.on('unhandledRejection',refuse);
-main();
+if(require.main===module) {
+  process.on('uncaughtException',refuse);
+  process.on('unhandledRejection',refuse);
+  main();
+}
+module.exports={listenUntil};
