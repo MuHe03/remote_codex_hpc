@@ -153,7 +153,8 @@ async function campaign(options,fn) {
     return JSON.parse(stdout);
   };
   try {
-    for(const s of subjects) s.approve(19443);
+    if(options.authority) await options.authority(t);
+    else for(const s of subjects) s.approve(19443);
     await t.startRelay();
     await t.startGateway();
     t.portal=await listen(portal(c,files,18787),ui,8443);

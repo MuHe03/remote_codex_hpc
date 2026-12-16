@@ -62,10 +62,12 @@ async function single(t) {
   assert.equal(calls.length,9);
   const last=t.last;
   assert.equal(last.exitCode,0);
-  await sleep(200);
-  assert.equal(calls.length,9);
+  const exited=Date.now();
   console.log('PASS remote CLI refused selftest, second device annotations, Gateway and Relay restart, no repeat full, cumulative 9/9');
   if(process.env.BROWSER) await require('./browser.cjs')(t);
+  await sleep(Math.max(0,exited+31000-Date.now()));
+  assert.equal(calls.length,9);
+  console.log('PASS no post-exit heartbeat over another 31 seconds');
 }
 async function three(t) {
   const start=performance.now();
