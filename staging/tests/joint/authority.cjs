@@ -52,4 +52,7 @@ function issuer(t) {
     fs.rmSync(exchange,{recursive:true,force:true});
   }
 }
-campaign({sources:1,authority:issuer},single).catch(report);
+if(process.argv[2]==='--laptop') {
+  const {laptop,accept}=require('./laptop.cjs');
+  campaign({sources:1,laptop:true,authority:laptop},accept).catch(report);
+} else campaign({sources:1,authority:issuer},single).catch(report);
