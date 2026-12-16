@@ -1,5 +1,5 @@
 // H3: require the approved observe launcher before ANY import.
-if (process.env.RELAY_SYNC_APPROVED !== 'true' ||
+if (require.main !== module || process.env.RELAY_SYNC_APPROVED !== 'true' ||
     process.env.RELAY_AGENT_MODE !== 'observe' ||
     process.env.RELAY_H3_LAUNCH !== 'approved-profile') {
   throw new Error('H3_SYNC_DISABLED');
