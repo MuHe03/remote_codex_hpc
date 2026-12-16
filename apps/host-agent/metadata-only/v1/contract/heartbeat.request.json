@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "mode": "metadata-only",
+  "hostId": "demo-g1-home",
+  "serverId": "demo",
+  "profileId": "home",
+  "nodeId": "g1",
+  "agentInstanceId": "10000000-0000-4000-8000-000000000001"
+}

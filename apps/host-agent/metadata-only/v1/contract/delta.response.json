@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "version": 1,
+  "mode": "metadata-only",
+  "ackSeq": 3,
+  "duplicate": false,
+  "nextSeq": 4,
+  "openScan": null,
+  "fullComplete": true
+}

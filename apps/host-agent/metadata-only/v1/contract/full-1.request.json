@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "mode": "metadata-only",
+  "hostId": "demo-g1-home",
+  "serverId": "demo",
+  "profileId": "home",
+  "nodeId": "g1",
+  "agentInstanceId": "10000000-0000-4000-8000-000000000001",
+  "type": "session.discovery",
+  "seq": 1,
+  "batchId": "30000000-0000-4000-8000-000000000001",
+  "scanId": "20000000-0000-4000-8000-000000000001",
+  "sync": "full",
+  "page": 1,
+  "final": false,
+  "sessions": [
+    {
+      "sessionId": "40000000-0000-4000-8000-000000000001",
+      "projectId": "demo-project",
+      "observedAt": "2026-12-15T00:00:00.000Z",
+      "nativeThreadId": "0191a0bb-2023-7b34-832d-3b1a47ef8470",
+      "threadEvidence": "session_meta",
+      "createdAt": "2026-10-01T12:00:00.000Z",
+      "createdSource": "session_meta",
+      "lastActivityAt": "2026-11-01T14:30:00.000Z",
+      "activitySource": "event",
+      "runtimeStatus": "unknown",
+      "writerActive": null
+    },
+    {
+      "sessionId": "40000000-0000-4000-8000-000000000002",
+      "projectId": "demo-project",
+      "observedAt": "2026-12-15T00:00:00.000Z"
+    }
+  ]
+}
