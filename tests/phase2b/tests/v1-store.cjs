@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {PortalLibrary}=require('../../../apps/relay/portal-library');
-const {fixture,policy,clock}=require('../contract/test-contract.cjs');
+const {fixture,policy:historyPolicy,clock}=require('../contract/test-contract.cjs');
+const policy={...historyPolicy,allowRuntime:true}; // Synthetic runner evidence only.
 const m=require('../../../cloud/metadata-v1.cjs');
 const fs=require('node:fs');
 const root=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'v1-state-'));

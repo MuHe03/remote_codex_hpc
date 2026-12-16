@@ -36,7 +36,11 @@ function run(){
   for(const name of ['register','heartbeat','full-1','full-2','delta','release']){
     const action=['register','heartbeat','release'].includes(name)?name:'events';
     assert.equal(m.route('POST',m.prefix+action),action);
-    m.validate(action,fixture(name+'.request'),policy,clock);
+    const body=fixture(name+'.request');
+    if(name==='delta'){
+      assert.throws(()=>m.validate(action,body,policy,clock),e=>e.code==='DENIED');
+      m.validate(action,body,{...policy,allowRuntime:true},clock);
+    }else m.validate(action,body,policy,clock);
     m.reply(action,200,fixture(name+'.response'));
   }
   for(const [where,field,value] of badCases){
