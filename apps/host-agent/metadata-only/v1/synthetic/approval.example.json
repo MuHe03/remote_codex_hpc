@@ -1,0 +1,24 @@
+{
+  "approval": "synthetic-remote-v1",
+  "ip": "<approved-public-ipv4>",
+  "host": "<same-ipv4>",
+  "port": 443,
+  "source": {
+    "hostId": "lab-index-01",
+    "nodeId": "node-01",
+    "role": "index",
+    "requests": 120,
+    "serverId": "lab-synthetic",
+    "profileId": "profile-a",
+    "projectIds": ["project-a", "project-b", "unclassified"]
+  },
+  "run": "<generated-uuid>",
+  "count": 101,
+  "binding": "<generated-root-binding>",
+  "digest": "<generated-data-sha256>",
+  "start": 0,
+  "end": 0,
+  "caSha256": "<test-ca-der-sha256>",
+  "clientSha256": "<dedicated-client-der-sha256>",
+  "serverSpkiSha256": "<server-spki-der-sha256>"
+}
