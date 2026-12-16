@@ -14,6 +14,10 @@
 
 仅允许下列精确路径和 POST，禁止查询串、额外尾斜杠、重定向、压缩、分块、重复 JSON 键、非 UTF-8、BOM。每个请求使用 Host（网关 IPv4，可带 :443）、Content-Type: application/json、Content-Length（UTF-8 字节数，1–262144），可选 Connection: keep-alive 或 close。不要发送其他头，包括 User-Agent、Cookie、Authorization、自定义租约和调试头。推荐 Node https.request 显式设置 Content-Length，不用会附加默认头的客户端。TLS 证书用于传输认证，应用 JSON 中不携带令牌。错误响应和非 200 不作成功处理。
 
+**v1 响应勘误**　Gateway 返回的成功响应和标准错误响应均须使用 UTF-8 JSON，明确发送唯一的 `Content-Length`，其值等于最终响应体的真实字节数。先一次性编码再发送同一字节串。不得使用 `Transfer-Encoding` 分块、压缩或重定向。客户端继续严格校验。分块响应即使是 HTTP 200 也可导致 `BAD_RESPONSE`，此时不得把未验证的响应当作 ACK。TLS 握手失败可能没有 HTTP 响应。此勘误不改变 `version=1`、JSON 字段、身份、能力或请求头白名单。
+
+来源权限由服务端在证书映射中配置。设置 `nodeOnly: true` 的来源只能注册、心跳和释放。普通历史来源没有 `allowRuntime: true` 时不得声明 local_runner、明确 running/stopped 或布尔 writerActive。两种授权不能同时启用，且均不在 v1 请求中传输。
+
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | POST | /api/agent/metadata/v1/register | 唯一入口，协商并读取已提交进度 |

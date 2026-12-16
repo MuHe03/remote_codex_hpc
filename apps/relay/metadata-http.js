@@ -30,7 +30,7 @@ function metadataHttp(file){
       m.check(req.socket.remoteAddress==='127.0.0.1' && p?.mode===m.base.mode &&
         typeof secret==='string' && secret.length>=32,'DENIED');
       m.headers(req,true);
-      m.check(req.headers.host==='127.0.0.1:8787','DENIED');
+      m.check(req.headers.host==='127.0.0.1:'+req.socket.localPort,'DENIED');
       const bytes=await m.read(req);
       const supplied=req.headers['x-metadata-proof'];
       m.check(typeof supplied==='string'&&/^[a-f0-9]{64}$/.test(supplied) &&

@@ -1,6 +1,7 @@
 'use strict';
 const {PortalLibrary}=require('../../../apps/relay/portal-library');
-const {fixture,clock,policy}=require('../contract/test-contract.cjs');
+const {fixture,clock,policy:historyPolicy}=require('../contract/test-contract.cjs');
+const policy={...historyPolicy,allowRuntime:true}; // Synthetic runner evidence only.
 const {randomUUID}=require('node:crypto');
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const m=require('../../../cloud/metadata-v1.cjs');

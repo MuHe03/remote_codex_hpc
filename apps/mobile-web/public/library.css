@@ -110,3 +110,7 @@ dialog.lib-editor{width:min(94vw,490px);height:auto;max-height:88vh;max-height:8
 @media(max-width:760px){
  .lib-dialog .lib-dismiss{display:flex;margin:6px 10px 0 auto;min-height:40px}
 }
+.lib-summary select{min-width:0;width:auto;max-width:40%;padding:5px;font-size:12px}
+.lib-summary{flex-wrap:wrap}
+.lib-branch small{margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.lib-prev{margin-bottom:8px}

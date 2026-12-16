@@ -15,6 +15,7 @@ const fingerprint=id=>new X509Certificate(get(id+'.crt')).fingerprint256.replace
 const client='lab-g3-cir',old='lab-g1-cir',fp=fingerprint(client),policy=fixture('policy');
 const reg=fixture('register.request');
 policy[reg.hostId].fingerprint=fp;
+policy[reg.hostId].allowRuntime=true; // This legacy test replays the runner delta fixture.
 policy[old]=fingerprint(old);
 const pins=loadPins(JSON.stringify(policy));
 fs.writeFileSync(dir+'/pins.json',JSON.stringify(policy));

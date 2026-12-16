@@ -67,7 +67,9 @@ function pins(raw){
     check(host(hostId));
     const legacy=typeof p==='string';
     if(!legacy){
-      exact(p,['mode','fingerprint','serverId','profileId','nodeId','projectIds','defaultProject']);
+      exact(p,['mode','fingerprint','serverId','profileId','nodeId','projectIds','defaultProject','allowRuntime','nodeOnly']);
+      for(const k of ['allowRuntime','nodeOnly'])check(p[k]===undefined||typeof p[k]==='boolean');
+      check(!(p.nodeOnly&&p.allowRuntime));
       check(p.mode===base.mode && [p.serverId,p.profileId,p.nodeId].every(slug));
       check(Array.isArray(p.projectIds)&&p.projectIds.length>0&&p.projectIds.length<=128 &&
         p.projectIds.every(slug)&&new Set(p.projectIds).size===p.projectIds.length&&p.projectIds.includes(p.defaultProject));
@@ -104,6 +106,7 @@ function row(s,p,now){
   const evidence=pair(s.evidenceAt,s.runtimeEvidence,['local_runner']);
   const status=s.runtimeStatus===undefined?'unknown':s.runtimeStatus;
   check(s.writerActive==null||typeof s.writerActive==='boolean');
+  check(p.allowRuntime===true || (status==='unknown'&&s.writerActive==null&&evidence===null),'DENIED');
   check(status==='unknown'?evidence===null&&s.writerActive==null:
     ['running','stopped'].includes(status)&&evidence!==null&&(s.writerActive!==true||status==='running'));
 }
@@ -114,6 +117,7 @@ function validate(action,b,p,now=Date.now()){
   check(id(b.agentInstanceId));
   for (const k of ['hostId','serverId','profileId','nodeId']) check(b[k]===p[k],'DENIED');
   if(action==='events'){
+    check(!p.nodeOnly,'DENIED');
     check(b.type==='session.discovery','DENIED');
     check(counter(b.seq)&&counter(b.page)&&id(b.batchId)&&id(b.scanId));
     check(['full','delta'].includes(b.sync)&&typeof b.final==='boolean');
@@ -135,7 +139,7 @@ function headers(req,internal=false){
     const k=req.rawHeaders[i].toLowerCase();
     check(keys.includes(k)&&!seen.has(k),'DENIED');seen.add(k);
   }
-  check(typeof h.host==='string' && isIPv4(h.host.replace(internal?/:8787$/:/:443$/,'')));
+  check(typeof h.host==='string' && isIPv4(h.host.replace(internal?/:\d+$/:/:443$/,'')));
   check(h.connection===undefined||/^(?:close|keep-alive)$/i.test(h.connection));
   check(h['content-type']==='application/json','MEDIA');
   check(text(h['content-length'],/^[1-9][0-9]*$/));

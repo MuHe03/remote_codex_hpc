@@ -2,7 +2,8 @@
   'use strict';
   const tabs = {
     all:['All Sessions','全部'], running:['Running','运行中'], history:['History','历史'],
-    archived:['Archived','已归档'], favorite:['Favorites','收藏']
+    archived:['Archived','已归档'], favorite:['Favorites','收藏'],
+    unclassified:['Unclassified','未分类'],pending:['Pending','待确认'],conflict:['Conflict','写入冲突']
   };
   const icons = {
     book:'M3 4h7v16H3z M14 4h5l2 15-5 1z',close:'M6 6l12 12M18 6L6 18',
@@ -56,14 +57,14 @@
   const body=el('div','lib-body'), rail=el('aside','lib-rail'), main=el('div','lib-main');
   const tree=el('div','lib-tree'), tabBar=el('div','lib-tabs'), bar=el('div','lib-bar');
   const list=el('div','lib-list'), search=el('input'), node=el('select'), summary=el('div','lib-summary');
-  search.type='search'; search.placeholder='搜索标题、别名或 Session ID';
+  search.type='search'; search.placeholder='标题、别名、项目或 ID';
   search.setAttribute('aria-label',search.placeholder);
   node.setAttribute('aria-label','按物理节点筛选');
   const query=el('label','lib-search'); query.append(icon('search'),search);
   const filters=btn('分类',()=>{rail.classList.toggle('visible');},'lib-filter','filter');
   bar.append(filters,query,node);
   const setup=btn('管理来源',()=>manage(),'lib-manage','server');
-  head.append(brand,info,setup,tool('刷新','refresh',()=>load()),tool('关闭会话库','close',()=>dialog.close()));
+  head.append(brand,info,setup,tool('刷新','refresh',()=>load(true)),tool('关闭会话库','close',()=>dialog.close()));
   rail.append(btn('收起分类',()=>rail.classList.remove('visible'),'lib-dismiss','close'),tree);
   main.append(bar,tabBar,summary,list);
   body.append(rail,main);
@@ -71,29 +72,33 @@
   const editor=el('dialog','lib-dialog lib-editor');
   editor.setAttribute('aria-label','管理会话库');
   document.body.append(editor);
-  let data, origins, revision, tab='all', scope=[], limit=60, generation=0;
-  let updating=false, timer, fetching=false;
-  const expanded=new Set(), folded=new Set();
-  const pathOf=o=>[o.serverId||'',o.profileId||'',o.projectId||o.defaultProject||''];
-  const match=(row,path)=>path.every((v,i)=>i===2 && row.projectNames
-    ? row.projectIds.includes(v) : pathOf(row)[i]===v);
+  let data, origins, revision, tab='all', scope=[], generation=0, treeData, selected='', detail;
+  let updating=false,timer,fetching=false,debounce;
+  const folded=new Set();
+  const sort=el('select'),size=el('select');
+  sort.setAttribute('aria-label','活动排序'); size.setAttribute('aria-label','每页数量');
+  sort.add(new Option('最近活动 ↓','recent'));sort.add(new Option('最早活动 ↑','oldest'));
+  for(const n of [25,50,100])size.add(new Option(n+' 条',n));
+  size.value='50';
+  const pathOf=b=>[b.s,b.p,b.project].filter(v=>v!==undefined);
   const oFor=s=>origins.get(s.origin);
   const nodeKey=o=>JSON.stringify([o.serverId,o.nodeId||o.hostId]);
   const nodeName=o=>o.nodeId||o.hostId;
   const unique=a=>[...new Set(a)];
   const labelOf=(g)=>g.alias || g.title || g.sources[0].sessionId;
-  const active=(g,t)=>({all:!g.archived,running:g.running,history:!g.archived&&!g.running,
-    archived:g.archived,favorite:g.favorite})[t];
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  function counts(){
+    return treeData.branches.find(b=>same(scope,pathOf(b))) || (scope.length?{}:treeData.counts);
+  }
   function note(text) { alerts.textContent=text; }
   function closeAll(){
     editor.close(); dialog.close();
   }
   function reset(){
-    limit=60; list.scrollTop=0;
-    if (data) draw();
+    selected='';detail=null;note('');list.scrollTop=0;load(true,'',true);
   }
   function pick(path){
-    scope=path; rail.classList.remove('visible'); node.value=''; reset();
+    scope=path; rail.classList.remove('visible'); reset();
   }
   function renderTree(){
     const scroll=tree.scrollTop;
@@ -101,24 +106,25 @@
     root.setAttribute('aria-pressed',String(!scope.length));
     tree.replaceChildren(root);
     const paths=new Map();
-    function insert(row,o) {
-      const ids=pathOf(row);
-      const names=[o.serverName||'待分类',o.profileName||'未绑定 Profile',row.projectName||'未分配项目'];
+    for(const b of treeData.branches){
+      const ids=pathOf(b);
       let part=paths;
-      for (let i=0;i<3;i++){
-        const id=ids[i];
-        if (!part.has(id)) part.set(id,{name:names[i],next:new Map()});
+      for(const id of ids){
+        if(!part.has(id))part.set(id,{name:b.name,next:new Map(),count:b[tab]});
         part=part.get(id).next;
-        if (i===0 && !id) break;
       }
     }
-    data.origins.forEach(o=>insert(o,o));
-    for(const g of data.items){
-      const o=oFor(g.sources[0]);
-      if(g.projectNames)g.projectIds.forEach((p,i)=>insert({serverId:g.serverId,profileId:g.profileId,
-        projectId:p,projectName:g.projectNames[i]},o));
-      else insert(g,o);
+    for(const o of data.origins){
+      const ids=[o.serverId||'',o.profileId||'',o.defaultProject||'unclassified'];
+      const names=[o.serverName||'待分类',o.profileName||'未绑定 Profile',o.projectName||'unclassified'];
+      let part=paths;
+      for(let i=0;i<3;i++){
+        const k=ids[i];
+        if(!part.has(k))part.set(k,{name:names[i],count:0,next:new Map()});
+        part=part.get(k).next;
+      }
     }
+    root.append(el('small','',treeData.counts[tab]));
     function walk(part,base){
       for (const [id,b] of [...part].sort((a,b)=>a[1].name.localeCompare(b[1].name))){
         const path=[...base,id], code=JSON.stringify(path);
@@ -133,7 +139,7 @@
         pickBtn.title=path.join(' / ');
         pickBtn.setAttribute('aria-pressed',String(JSON.stringify(scope)===code));
         if ([...part.values()].filter(x=>x.name===b.name).length>1) pickBtn.append(el('small','',id));
-        row.append(pickBtn);tree.append(row);
+        pickBtn.append(el("small","",b.count));row.append(pickBtn);tree.append(row);
         if (!folded.has(code)) walk(b.next,path);
       }
     }
@@ -145,38 +151,33 @@
     origins=new Map(data.origins.map(o=>[o.id,o]));
     info.textContent=data.origins.filter(o=>o.online).length+' / '+data.origins.length+' 来源在线';
     renderTree();
-    const selected=node.value;
+    const selectedNode=node.value;
     const entries=new Map(data.origins.map(o=>[nodeKey(o),(o.serverName||'待分类')+' · '+nodeName(o)]));
     node.replaceChildren(new Option('全部节点',''));
     for (const [id,title] of entries) node.add(new Option(title,id));
-    if (entries.has(selected)) node.value=selected;
-    const q=search.value.trim().toLowerCase();
-    const base=data.items.filter(g=>match(g,scope) &&
-      (!node.value||g.sources.some(s=>nodeKey(oFor(s))===node.value)) &&
-      (!q||[g.alias,g.thread,...g.sources.flatMap(s=>[s.title,s.sessionId,s.candidate])].some(x=>x?.toLowerCase().includes(q))));
-    const rows=base.filter(g=>active(g,tab));
+    if (entries.has(selectedNode)) node.value=selectedNode;
+    const rows=data.items,totals=counts();
     const scroll=tabBar.scrollLeft;
     tabBar.replaceChildren();
     for (const [t,[en,cn]] of Object.entries(tabs)){
       const b=btn(cn,()=>{tab=t;reset();});
       b.setAttribute('aria-label',en); b.title=en;
       b.setAttribute('aria-pressed',String(tab===t));
-      b.append(el('span','',base.filter(g=>active(g,t)).length));
+      b.append(el('span','',totals[t]||0));
       tabBar.append(b);
     }
     tabBar.scrollLeft=scroll;
-    const selectedBranch=tree.querySelector('[aria-pressed="true"]');
-    summary.replaceChildren(el('span','',(selectedBranch?.textContent||'全部服务器')+' · '+rows.length+' 个会话'));
-    summary.append(el('span','','最近活动 ↓'));
-    if (scope.length || q || node.value) summary.append(btn('清除筛选',()=>{search.value='';pick([]);},'lib-link'));
+    summary.replaceChildren(el('span','',(totals[tab]||0)+' 个会话'),sort,size);
+    if(scope.length||search.value||node.value)summary.append(btn('清除',()=>{search.value='';node.value='';pick([]);},'lib-link'));
     const old=list.scrollTop, oldFocus=document.activeElement;
     const frag=document.createDocumentFragment();
-    for (const g of rows.slice(0,limit)) frag.append(card(g));
-    if (rows.length>limit) frag.append(btn('再显示 '+Math.min(60,rows.length-limit)+' 条',()=>{limit+=60; draw();},'lib-more'));
+    if(data.previous)frag.append(btn('上一页',()=>page(data.previous),'lib-more lib-prev'));
+    for(const g of rows)frag.append(card(selected===g.id&&detail?detail:g));
+    if(data.next)frag.append(btn('下一页 · 加载更多',()=>page(data.next),'lib-more lib-next'));
     if (!rows.length) {
       const blank=el('div','lib-blank');
-      blank.append(icon('book'),el('strong','',data.items.length?'没有符合条件的会话':'还没有会话记录'),
-        el('span','lib-sub',data.items.length?'试试其他筛选条件。':'这里只显示 Relay 已收到的记录，可先在「管理来源」设置分类。'));
+      blank.append(icon('book'),el('strong','',treeData.counts.total||scope.length||search.value?'没有符合条件的会话':'还没有会话记录'),
+        el('span','lib-sub',treeData.counts.total||scope.length||search.value?'试试其他筛选条件。':'这里只显示 Relay 已收到的记录，可先在「管理来源」设置分类。'));
       if (data.origins.some(o=>!o.serverId)) blank.append(btn('管理来源',()=>manage(),'lib-primary'));
       frag.append(blank);
     }
@@ -187,9 +188,9 @@
   function card(g){
     const box=el('article','lib-card'+(g.conflict?' conflict':''));
     const h=el('div','lib-row');
-    const open=btn('',()=>{expanded.has(g.id)?expanded.delete(g.id):expanded.add(g.id);draw();},'lib-title');
+    const open=btn('',()=>{expand(g.id);},'lib-title');
     open.dataset.focusId=g.id;
-    open.setAttribute('aria-expanded',String(expanded.has(g.id)));
+    open.setAttribute('aria-expanded',String(selected===g.id && !!detail));
     open.append(icon('down'),el('strong','',labelOf(g)));
     const star=tool(g.favorite?'取消收藏':'收藏','star',()=>save({action:'favorite',id:g.id,value:!g.favorite}),g.favorite);
     const archive=tool(g.archived?'取消归档':'归档',g.archived?'undo':'box',()=>save({action:'archived',id:g.id,value:!g.archived}));
@@ -197,7 +198,7 @@
     const first=oFor(g.sources[0]);
     const meta=el('div','lib-meta');
     meta.append(el('span','',[first.serverName||'待分类',first.profileName||'未绑定',g.projectNames?.join('、')||g.projectName||'未分配项目'].join(' / ')),
-      el('time','',fmt(g.updated)));
+      el('time','',fmt(g.lastActivityAt)));
     const line=el('div','lib-line');
     const current=g.sources.filter(s=>s.running);
     if (g.conflict) line.append(el('span','lib-bad','多节点写入冲突'));
@@ -209,7 +210,7 @@
     line.append(el('span',online?'lib-on':'lib-sub',online+'/'+g.sources.length+' 来源在线'));
     const id=el('code','lib-id',g.thread||g.sources[0].sessionId);
     line.append(id); box.append(h,meta,line);
-    if (expanded.has(g.id)){
+    if (selected===g.id && !!detail){
       if (g.conflict) box.append(el('p','lib-bad','多个物理节点同时报告有效写入，请在原节点核实。会话库不会接管或停止任务。'));
       for (const s of g.sources){
         const o=oFor(s), part=el('section','lib-source');
@@ -218,6 +219,7 @@
           el('span','','最后心跳 '+fmt(o.heartbeat)+' · 更新 '+fmt(s.updated)),
           el('span','','Session ID '+s.sessionId),el('span','',(o.metadataOnly?'自动标签 ':'原始标题 ')+s.title));
         if(o.metadataOnly){
+          part.append(el('span','',s.evidenceAt?'已授权运行证据 · '+fmt(s.evidenceAt):'无有效运行证据'));
           part.append(el('span','','元数据 · '+s.projectId+' · '+(s.presence==='not_seen'?'上次全量未发现':'已观察')+' · '+fmt(s.lastObservedAt)),
             el('span','','创建 '+fmt(s.createdAt)+' · 最近活动 '+fmt(s.lastActivityAt)+' '+(s.activitySource||'')));
         }
@@ -299,7 +301,7 @@
       await fetchJson('/api/library',{method:'POST',headers:{'Content-Type':'application/json','X-Portal-Library':'1'},
         body:JSON.stringify({...op,revision:version}),timeoutMs:10000});
       editor.close();note('');
-      if (op.action==='bind') {scope=[];node.value='';}
+      if (op.action==='bind') {scope=[];node.value='';data=null;}
       if(op.action==='archived')note(op.value?'已归档，运行状态不变。':'已取消归档。');
     } catch(e){
       if(e.status===401){closeAll();return;}
@@ -307,25 +309,61 @@
       else msg.textContent='未能保存，请检查输入和网络。';
     } finally {updating=false; if(dialog.open) await load(true);}
   }
-  async function load(force=false){
+  const api=(args,headers={})=>fetchJson('/api/library?'+new URLSearchParams(args),{headers,cache:'no-store',timeoutMs:15000});
+  function page(cursor){
+    if(!fetching && cursor)load(true,cursor,true);
+  }
+  async function expand(id){
+    if(selected===id){selected='';detail=null;draw();return;}
+    const gen=generation;
+    selected=id;detail=null;
+    try{
+      const r=await api({view:'detail',id});
+      if(gen!==generation||id!==selected||!dialog.open)return;
+      if(r.version!==data.version){load(true);return;}
+      detail=r.item;draw();
+    }catch{if(gen===generation)note('详情已变化，请刷新。');}
+  }
+  async function load(force=false,cursor='',resetPage=false,retry=true){
     if(!dialog.open||updating||editor.open||(!force&&fetching))return;
+    clearTimeout(debounce);
     const seq=++generation;
     fetching=true;
+    const stale=()=>seq!==generation||!dialog.open||editor.open;
     try{
-      const headers=data?.stamp&&!force ? {'X-Library-Snapshot':data.stamp} : {};
-      const next=await fetchJson('/api/library',{headers,cache:'no-store',timeoutMs:10000});
-      if(seq!==generation||!dialog.open||editor.open)return;
-      const delta=!next.items;
-      if(delta)next.items=data.items;
-      const onlyTime=delta && data.origins.length===next.origins.length &&
-        next.origins.every((o,i)=>data.origins[i].id===o.id && data.origins[i].online===o.online);
-      data=next; revision=data.revision;
-      if(!onlyTime||expanded.size) draw();
-      else origins=new Map(next.origins.map(o=>[o.id,o]));
+      if(!force&&data){
+        const r=await api({view:'version'},{'X-Library-Snapshot':data.stamp});
+        if(stale()||r.same)return;
+        if(r.version===data.version){data.origins=r.origins;data.stamp=r.stamp;draw();return;}
+      }
+      const common={q:search.value.trim()};
+      if(node.value){
+        const [server,physical]=JSON.parse(node.value);
+        common.node=physical;common.nodeServer=server||'';
+      }
+      const params={...common,sort:sort.value,size:size.value,tab};
+      scope.forEach((v,i)=>params[['server','profile','project'][i]]=v);
+      if(cursor)params.cursor=cursor;
+      else if(!resetPage&&data?.previous&&data.items.length)params.anchor=data.items[0].id;
+      const [r,t]=await Promise.all([api(params),cursor&&treeData?treeData:api({...common,view:'tree'})]);
+      if(stale())return;
+      if(t.version!==r.version)throw Object.assign(Error(),{status:409});
+      const keep=!resetPage&&selected&&r.items.some(g=>g.id===selected);
+      const d=keep?await api({view:'detail',id:selected}):null;
+      if(stale())return;
+      if(d&&d.version!==r.version)throw Object.assign(Error(),{status:409});
+      if(params.anchor&&data.version!==r.version)note(r.reset?'原位置已变化，已返回首页。':'列表已更新，保留当前位置。可向前翻页查看新增记录。');
+      if(resetPage)list.scrollTop=0;
+      if(!keep)selected='';
+      detail=d?.item;treeData=t;data=r;revision=r.revision;draw();
     }catch(e){
-      if(e.status===401)closeAll();
-      else note('会话库暂不可用，当前数据可能已过期。');
-    }finally{fetching=false;}
+      if(stale())return;
+      if(e.status===401){closeAll();return;}
+      if((e.status===409||e.status===404)&&retry){
+        note('列表有变化，正在重新定位。');return load(true,'',false,false);
+      }
+      note('会话库暂不可用，请刷新。');
+    }finally{if(seq===generation)fetching=false;}
   }
   function launch(){
     if(dialog.open||!document.getElementById('auth-gate')?.classList.contains('hidden'))return;
@@ -337,12 +375,14 @@
     list.replaceChildren();tree.replaceChildren();editor.replaceChildren();node.replaceChildren();
     tabBar.replaceChildren();summary.replaceChildren();info.textContent='';
     rail.classList.remove('visible');
-    data=origins=null;scope=[];search.value='';tab='all';limit=60;expanded.clear();
+    data=origins=treeData=detail=null;scope=[];search.value='';tab='all';selected='';clearTimeout(debounce);
   };
   new MutationObserver(()=>{
     if(!document.getElementById('auth-gate').classList.contains('hidden')) closeAll();
   }).observe(document.getElementById('auth-gate'),{attributes:true,attributeFilter:['class']});
   document.querySelectorAll('.lib-launch').forEach(b=>b.addEventListener('click',launch));
-  search.oninput=reset;node.onchange=reset;
+  search.maxLength=256;
+  search.oninput=()=>{generation++;clearTimeout(debounce);debounce=setTimeout(reset,200);};
+  node.onchange=sort.onchange=size.onchange=reset;
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
 })();
