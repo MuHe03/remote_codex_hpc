@@ -104,6 +104,15 @@ async function crash(t,kill) {
   fs.unlinkSync(s.dir+'/budget.sqlite');
   assert.equal((await t.send(s,'once',true)).code,1);
   assert.equal(t.used(),spent);
+  const {gateway,relay}=require('../../servers.cjs');
+  await close(t.gateway);
+  await close(t.relay);
+  fs.unlinkSync(t.dir+'/counter/budget.sqlite');
+  fs.unlinkSync(t.dir+'/catalog/portal-library.sqlite');
+  assert.throws(()=>gateway(t.c,t.files,t.dir+'/counter',18787));
+  assert.throws(()=>relay(t.c,t.files,t.dir+'/catalog'));
+  assert(!fs.existsSync(t.dir+'/counter/budget.sqlite'));
+  assert(!fs.existsSync(t.dir+'/catalog/portal-library.sqlite'));
   console.log('PASS committed ACK loss, duplicate replay, observed timestamp, state loss denied, kill',kill,'attempts/debits',spent);
 }
 async function denied(t) {

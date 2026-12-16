@@ -15,7 +15,7 @@
   "sources": 1,
   "heartbeatSeconds": 30,
   "sessions": 101,
-  "requests": 300,
+  "requests": 120,
   "start": 0,
   "end": 0
 }

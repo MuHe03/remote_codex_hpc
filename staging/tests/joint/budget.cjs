@@ -3,6 +3,7 @@
 // Sender's per-source allowance in an isolated network.
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
+const {syn}=require('./fixture.cjs');
 const {campaign,report,close}=require('./stack.cjs');
 
 const baseline=process.argv[2]==='baseline';
@@ -36,5 +37,29 @@ async function test(t) {
   }
   assert.equal(t.used(),300);
 }
-if(require.main===module) campaign({sources:3},test).catch(report);
+async function single(t) {
+  const [s]=t.subjects;
+  await t.send();
+  const g=s.open(), quota=require(syn+'/resources.cjs').budget(g);
+  try {
+    const transport=require(syn+'/transport.cjs').transport(g,quota,new AbortController().signal);
+    const b=header(s);
+    await transport.post('register',b);
+    while(quota.used()<119) await transport.post('heartbeat',b);
+    await assert.rejects(transport.post('heartbeat',b),{code:'BUDGET'});
+    assert.equal(t.used(),119);
+    await transport.post('release',b);
+    assert.equal(t.used(),120);
+    assert.equal(quota.used(),120);
+  } finally {quota.close();}
+  assert.equal((await t.send(s,'once',true)).error,'BUDGET');
+  assert.equal(s.spent(),120);
+  assert.equal(t.calls.length,120);
+  console.log('PASS real transport and client budget reserved final release, 120/120 and restart refused');
+}
+async function main() {
+  await campaign({sources:3},test);
+  if(!baseline) await campaign({},single);
+}
+if(require.main===module) main().catch(report);
 module.exports={header};

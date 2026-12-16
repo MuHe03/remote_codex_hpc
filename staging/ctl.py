@@ -167,7 +167,7 @@ def clean_state(base, name, campaign):
         require(target.is_dir() and not target.is_mount())
         for item in target.iterdir():
             require(item.is_file() and not item.is_symlink() and item.stat().st_nlink == 1)
-            require(re.fullmatch(r"(budget|portal-library)\.sqlite(-wal|-shm|-journal)?|policies\.json|service\.log", item.name))
+            require(re.fullmatch(r"(budget|portal-library)\.sqlite(-wal|-shm|-journal)?|policies\.json|service\.log|state\.seal", item.name))
         for item in target.iterdir():
             item.unlink()
         target.rmdir()

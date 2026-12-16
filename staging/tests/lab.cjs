@@ -224,9 +224,18 @@ async function test(t) {
   g=await listen(gateway(c,files,state,relayPort),vip,port);
   assert.equal(used(),prior);
   assert.equal(await register(),200);
-  for(let i=prior+1;i<c.requests;i++) assert.equal(await call('heartbeat',identity),200);
+  const spent=row(state+'/budget.sqlite','SELECT idx,n2,n3 FROM budget');
+  for(const [i,host] of [index,...nodes].entries()) {
+    const client=i?host:'client';
+    const current=i?{...identity,hostId:host,nodeId:'node-0'+(i+1),agentInstanceId:uuid()}:identity;
+    if(i) assert.equal(await call('register',current,client),200);
+    const first=[spent.idx,spent.n2+1,spent.n3+1][i];
+    for(let j=first;j<(i?89:119);j++) assert.equal(await call('heartbeat',current,client),200);
+    assert.equal(await call('heartbeat',current,client),403);
+    assert.equal(await call('release',current,client),200);
+    assert.equal(await call('release',current,client),403);
+  }
   assert.equal(used(),300);
-  assert.equal(await call('release',identity),403);
   await stop(g);
   await listen(gateway(c,files,state,relayPort),vip,port);
   assert.equal(await register(),403);
