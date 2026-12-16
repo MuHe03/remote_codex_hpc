@@ -4,6 +4,8 @@ This directory separates product architecture, implementation modules, validatio
 
 ## Start here
 
+- [Phase 2C offline candidate](phase2c-integration.md) covers architecture, synthetic tests and privacy boundaries.
+
 - [Module Map](module-map.md): how the project is decomposed and which files own each module.
 - [Validation Status](validation-status.md): what has been verified, what is partially verified, and what is still unbuilt.
 - [Developer Guide](developer-guide.md): local workflow, APIs, events, and development conventions.
