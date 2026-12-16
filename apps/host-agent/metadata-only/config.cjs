@@ -23,9 +23,9 @@ function directory(input) {
   } catch { throw new Error('INVALID_LOCAL_DIRECTORY'); }
   return real;
 }
-function configure(config) {
+function configure(config,syntheticNode) {
   keys(config, ['serverId', 'hostSuffix', 'profiles']);
-  const physicalNodeId = os.hostname().split('.')[0].toLowerCase();
+  const physicalNodeId = syntheticNode ?? os.hostname().split('.')[0].toLowerCase();
   const hostId = physicalNodeId + '-' + config.hostSuffix;
   requireValid([physicalNodeId, hostId, config.serverId, config.hostSuffix].every(isId));
   requireValid(Array.isArray(config.profiles) && config.profiles.length > 0);

@@ -82,7 +82,7 @@ function select(line, index) {
 
 // Fixed scratch storage. The first block may overlap the next line. No
 // subsequent rollout lines are parsed. Drop non-terminated rows until complete.
-function readProjection(fd,index,consume,metrics,buf) {
+function readProjection(fd,index,consume,metrics,buf,checkBudget=()=>{}) {
   const fs=require('node:fs');
   let used=0,skip=false,high=0;
   try {
@@ -97,6 +97,7 @@ function readProjection(fd,index,consume,metrics,buf) {
       }
       const end=used+count;
       high=Math.max(high,end);
+      checkBudget();
       let start=0;
       for (;;) {
         const nl=buf.subarray(start,end).indexOf(10);

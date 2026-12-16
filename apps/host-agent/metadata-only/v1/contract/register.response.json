@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "version": 1,
+  "mode": "metadata-only",
+  "capabilities": [
+    "metadata.discovery.v1"
+  ],
+  "leaseMs": 90000,
+  "evidenceMs": 60000,
+  "maxSessions": 100,
+  "maxBytes": 262144,
+  "nextSeq": 1,
+  "openScan": null,
+  "fullComplete": false
+}
