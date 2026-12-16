@@ -2,12 +2,12 @@
 process.umask(0o077);
 const {must}=require('../../protocol.cjs');
 const {issue}=require('./csr.cjs');
-const {inspect}=require('./inspect.cjs');
+const {inspect,installMaterials}=require('./inspect.cjs');
 function main(args){
   const [command,dir,third,fourth]=args;
   if(command==='csr'&&args.length===2)return issue(dir);
-  if(command==='import'&&args.length===4)return inspect(dir,fourth,third);
-  if(command==='check'&&args.length===3)return inspect(dir,third);
+  if(command==='import'&&args.length===4)return installMaterials(dir,fourth,third);
+  if(command==='check'&&[3,4].includes(args.length))return inspect(dir,third,fourth);
   must(false,'USAGE');
 }
 try{

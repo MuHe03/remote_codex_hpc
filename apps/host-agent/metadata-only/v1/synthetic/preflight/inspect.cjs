@@ -126,7 +126,7 @@ function putNew(dir,files){
   }
 }
 // local=true accepts only the separate, loopback-only self-test capability.
-function inspect(dir,anchor,work=null,local=false){
+function examine(dir,anchor,work,local,commit){
   const {req,raw}=request(dir);
   return inventory(dir,req,(q,installed)=>{
     must(work||installed,'NOT_INSTALLED');
@@ -136,6 +136,7 @@ function inspect(dir,anchor,work=null,local=false){
       for(const name of install)must(existing.get(name).equals(files.get(name)),'REPLACEMENT');
     }
     const result=verify(dir,anchor,local,req,raw,q,files,server);
+    if(!installed&&!commit)return {action:'validated-before-import',...result};
     if(!installed){
       must(!q.started&&work,'STARTED');
       putNew(dir,files);
@@ -143,7 +144,14 @@ function inspect(dir,anchor,work=null,local=false){
     exact(dir,[...base,...install]);
     const grant=load(dir,anchor,local);
     must(grant.approvalHash===result.approvalSha256,'CHANGED');
-    return {action:installed?(work?'unchanged':'checked'):'installed',...result};
+    return {action:installed?(commit?'unchanged':'checked'):'installed',...result};
   });
 }
-module.exports={inspect};
+function inspect(dir,anchor,work=null,local=false){
+  return examine(dir,anchor,work,local,false);
+}
+function installMaterials(dir,anchor,work,local=false){
+  must(work,'ISSUE');
+  return examine(dir,anchor,work,local,true);
+}
+module.exports={inspect,installMaterials};
