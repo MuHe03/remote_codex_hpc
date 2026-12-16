@@ -49,9 +49,9 @@ function windowOK(start,end) {
   check([start,end].every(Number.isSafeInteger) && start > 0 && end > start &&
     end <= 8640000000000000 && end-start <= 1800000 && end > Date.now(),'WINDOW');
 }
-function load(dir,local) {
+function load(dir,local,snapshot) {
   dir = fs.realpathSync(dir);
-  const cfg = json(dir,'target.json');
+  const cfg = snapshot ? api.parse(snapshot.target) : json(dir,'target.json');
   const defaults = {sessions:101,sources:1};
   const c = {...defaults,...cfg};
   if (local) {
@@ -73,7 +73,7 @@ function load(dir,local) {
   const endpoint = {approval:local?localMode:remoteMode,ip:c.vip,host:c.vip,port:local?19443:443};
   target(endpoint,local);
   const names = hosts.slice(0,c.sources);
-  const requests = names.map((host,i)=>request(json(path.join(dir,host),'request.json'),host,i?0:c.sessions));
+  const requests = names.map((host,i)=>request(snapshot ? api.parse(snapshot.request) : json(path.join(dir,host),'request.json'),host,i?0:c.sessions));
   for (const key of ['run','binding']) check(new Set(requests.map(r=>r[key])).size===names.length,'DUPLICATE');
   c.requests = requests.reduce((n,r)=>n+r.source.requests,0);
   c.heartbeatSeconds = 30;
@@ -99,4 +99,4 @@ function vmApproval(c,raw) {
     configSha256:sha(raw),codeSha256:codeHash(),expires:c.end,filtersSha256:'<review-on-vm>',
     siteApproved:false,firewallReviewed:false,authorized:false,releaseLocalState:false};
 }
-module.exports = {load,vmApproval,dataHash,windowOK,read,json,check,sha,bytes,hosts,plan,vm,localMode};
+module.exports = {request,load,vmApproval,dataHash,windowOK,read,json,check,sha,bytes,hosts,plan,vm,localMode};
