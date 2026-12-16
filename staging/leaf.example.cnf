@@ -1,0 +1,23 @@
+# Issuer-side extension profiles for direct signatures by two new test roots.
+# Set the IP and private DNS name in a private copy after review.
+[lab_gateway]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = IP:<approved-forwarding-address>
+
+[lab_portal]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:catalog-lab.test
+
+[lab_source]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = clientAuth
+
+[lab_root]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash

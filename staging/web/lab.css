@@ -1,0 +1,18 @@
+:root {
+  color-scheme:light dark;
+  --ui-font:system-ui,sans-serif; --ui-mono:ui-monospace,monospace;
+  --ui-surface:Canvas; --ui-text:CanvasText; --ui-muted:light-dark(#525c69,#c3cbd9);
+  --ui-accent:light-dark(#205fbc,#90bcff); --ui-on-accent:Canvas;
+  --ui-accent-hover:light-dark(#154485,#b7d5ff); --ui-accent-soft:light-dark(#dfedff,#243655);
+  --ui-border:light-dark(#dae0e6,#3e4550); --ui-border-strong:var(--ui-muted);
+  --ui-rail:light-dark(#f6f8fb,#21252a); --ui-subtle:var(--ui-rail); --ui-hover:var(--ui-border);
+  --ui-warning-bg:#ffe9bd; --ui-warning-text:#6b3700; --ui-error-bg:#ffdcdc; --ui-error-text:#831310;
+  --ui-shadow:0 20px 70px #0004; --ui-backdrop:#101a2c80;
+}
+body {font:16px/1.6 var(--ui-font);margin:0}
+main {max-width:26rem;margin:12vh auto;padding:2rem}
+small {font-weight:700;color:var(--ui-accent);letter-spacing:.1em}
+main button,main input {font:inherit;border-radius:.5rem;padding:.6rem 1rem;border:1px solid var(--ui-border)}
+main input {display:block;box-sizing:border-box;width:100%;margin:.5rem 0 1rem}
+main button {color:var(--ui-on-accent);background:var(--ui-accent);cursor:pointer}
+.hidden {display:none}
