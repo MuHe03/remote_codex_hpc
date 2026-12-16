@@ -69,12 +69,13 @@ function oneCert(buf){
 }
 const fields=['approval','ip','host','port','run','source','count','binding','digest','start','end',
   'caSha256','clientSha256','serverSpkiSha256'];
-function load(dir,anchor,local=false){
-  const raw=read(dir,'approval.json');
-  const pub=read(dir,'approver.pub');
+// Shared validation. Only load() brands grants read from an installed root.
+function validate(dir,anchor,local,get){
+  const raw=get('approval.json');
+  const pub=get('approver.pub');
   must(/^[a-f0-9]{64}$/.test(anchor)&&sha(pub)===anchor,'ANCHOR');
   const verifier=crypto.createPublicKey(pub);
-  must(verifier.asymmetricKeyType==='ed25519'&&crypto.verify(null,raw,verifier,read(dir,'approval.sig',64)),'SIGNATURE');
+  must(verifier.asymmetricKeyType==='ed25519'&&crypto.verify(null,raw,verifier,get('approval.sig',64)),'SIGNATURE');
   const o=api.parse(raw);
   must(same(Object.keys(o).sort(),fields.slice().sort()),'FIELDS');
   target(o,local);
@@ -86,13 +87,13 @@ function load(dir,anchor,local=false){
   const now=Date.now();
   must(Number.isSafeInteger(o.start)&&Number.isSafeInteger(o.end)&&o.start<=now&&now<o.end&&
     o.end-o.start<=1800000,'EXPIRED');
-  const ca=oneCert(read(dir,'ca.crt')),leaf=oneCert(read(dir,'client.crt'));
+  const ca=oneCert(get('ca.crt')),leaf=oneCert(get('client.crt'));
   must(ca.ca&&ca.subject==='CN=Synthetic Test Root'&&ca.verify(ca.publicKey)&&!leaf.ca&&
     leaf.issuer===ca.subject&&leaf.subject==='CN='+src.hostId&&leaf.verify(ca.publicKey)&&
     leaf.keyUsage?.includes('1.3.6.1.5.5.7.3.2')&&
     sha(ca.raw)===o.caSha256&&sha(leaf.raw)===o.clientSha256,'CERT');
   for(const x of [ca,leaf])must(Date.parse(x.validFrom)<=now&&Date.parse(x.validTo)>=o.end,'CERT_TIME');
-  const key=crypto.createPrivateKey(read(dir,'client.key'));
+  const key=crypto.createPrivateKey(get('client.key'));
   must(leaf.checkPrivateKey(key),'KEY');
   const {hostId,serverId,nodeId,profileId,projectIds,role,requests}=src;
   const policy=[...api.pins(Buffer.from(JSON.stringify({[hostId]:{mode:'metadata-only',serverId,nodeId,profileId,
@@ -101,7 +102,18 @@ function load(dir,anchor,local=false){
   const grant=Object.freeze({dir,state:dir+'/'+hostId,policy,role,requests,ip:o.ip,port:o.port,
     end:o.end,start:o.start,count:o.count,digest:o.digest,run:o.run,binding:o.binding,
     approvalHash:sha(raw),pin:o.serverSpkiSha256,ca:ca.toString(),cert:leaf.toString(),key});
+  return grant;
+}
+function checkMaterials(dir,anchor,local,files){
+  validate(dir,anchor,local,(name,max=16384)=>{
+    const bytes=files.get(name);
+    must(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=max,'RESOURCE');
+    return bytes;
+  });
+}
+function load(dir,anchor,local=false){
+  const grant=validate(dir,anchor,local,(name,max)=>read(dir,name,max));
   grants.add(grant);
   return grant;
 }
-module.exports={plan,root,read,checked,binding,sha,target,load,authorized:g=>grants.has(g)};
+module.exports={checkMaterials,plan,root,read,checked,binding,sha,target,load,authorized:g=>grants.has(g)};
