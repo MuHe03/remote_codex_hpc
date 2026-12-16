@@ -87,6 +87,7 @@ async function handleCommand(command) {
     return;
   }""")
     change("if (command?.type === 'host.shutdown') {","if (false && command?.type === 'host.shutdown') {")
+if role=='agent':s="// H3: require the approved observe launcher before ANY import.\nif (process.env.RELAY_SYNC_APPROVED !== 'true' ||\n    process.env.RELAY_AGENT_MODE !== 'observe' ||\n    process.env.RELAY_H3_LAUNCH !== 'approved-profile') {\n  throw new Error('H3_SYNC_DISABLED');\n}\n"+s
 if role=='agent':r.write_text(runner,encoding='utf-8')
 f.write_text(s,encoding='utf-8')
 print('Patched',name)

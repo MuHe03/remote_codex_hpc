@@ -104,4 +104,5 @@ agent_vars=(HOME PATH HOST_ID HOST_LABEL RELAY_AGENT_MODE RELAY_URL RELAY_LINK_D
 agent_env=()
 for name in "${agent_vars[@]}"; do agent_env+=("$name=${!name}"); done
 log_file=$(mktemp "$log_dir/agent.XXXXXXXX")
-exec env -i "${agent_env[@]}" "$NODE_BIN" apps/host-agent/agent.js >>"$log_file" 2>&1
+grep -q 'H3_SYNC_DISABLED' apps/host-agent/agent.js || die 'Missing H3 safety guard'
+exec env -i RELAY_SYNC_APPROVED=true RELAY_H3_LAUNCH=approved-profile "${agent_env[@]}" "$NODE_BIN" apps/host-agent/agent.js >>"$log_file" 2>&1
