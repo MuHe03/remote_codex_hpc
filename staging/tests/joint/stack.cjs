@@ -136,7 +136,7 @@ async function campaign(options,fn) {
       s.dir,s.anchor,mode],{env,stdio:['ignore','pipe','pipe']});
     children.add(proc);
     t.last=proc;
-    const timer=setTimeout(()=>proc.kill('SIGKILL'),65000);
+    const timer=setTimeout(()=>proc.kill('SIGKILL'),options.laptop?95000:65000);
     const out=[],err=[];
     proc.stdout.on('data',b=>out.push(b));
     proc.stderr.on('data',b=>err.push(b));

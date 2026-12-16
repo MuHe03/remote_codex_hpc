@@ -4,6 +4,7 @@ const crypto=require('node:crypto');
 const fs=require('node:fs');
 const path=require('node:path');
 const {spawnSync}=require('node:child_process');
+const {DatabaseSync}=require('node:sqlite');
 const {syn,env,spki,vip,ui}=require('./fixture.cjs');
 const {clean,close,sleep}=require('./stack.cjs');
 const {single}=require('./run.cjs');
@@ -14,6 +15,8 @@ const {returns}=require(syn+'/preflight/files.cjs');
 const issuer=path.resolve(__dirname,'../../../tools/staging-authority/authority.cjs');
 const expiry=process.argv[3]==='expiry';
 const recovery=process.argv[3]==='recovery';
+const budget=process.argv[3]==='budget';
+assert([undefined,'recovery','expiry','budget'].includes(process.argv[3]) && process.argv.length<=4);
 const save=(file,data)=>fs.writeFileSync(file,data,{flag:'wx',mode:0o600});
 const read=file=>fs.readFileSync(file);
 function invoke(file,args,home,refusal) {
@@ -103,6 +106,7 @@ async function laptop(t) {
   assert.equal(check().action,'validated-before-import');
   assert.equal(installMaterials(s.dir,s.anchor,work,true).action,'installed');
   assert.equal(installMaterials(s.dir,s.anchor,work,true).action,'unchanged');
+  s.open=()=>require(syn+'/approval.cjs').load(s.dir,s.anchor,true);
   const initial=check();
   assert.equal(initial.available,120);
   assert.equal(initial.serverPinCheck,'offline-leaf-matched');
@@ -115,13 +119,22 @@ async function laptop(t) {
   };
   t.retire=()=>{
     issue(['revoke-local',c.id]);
-    issue(verify,'REVOKED');
-    clean(read(home+'/.relay-synthetic-ledger/events.sqlite'));
+    // load(input) checks an explicit expired window before reading ledger status.
+    issue(verify,expiry?'WINDOW':'REVOKED');
+    const file=home+'/.relay-synthetic-ledger/events.sqlite';
+    const ledger=new DatabaseSync(file,{readOnly:true});
+    try {
+      assert.equal(ledger.prepare('SELECT count(*) AS n FROM revoked WHERE id=?').get(c.id).n,1);
+    } finally {ledger.close();}
+    clean(read(file));
   };
   console.log('PASS Laptop issue-local / verify-local, ledger, 3 CSRs, public request, VM manifest and key pairs, Miyabi preflight import, pin and 120 available');
 }
 async function accept(t) {
-  if(recovery) {
+  if(budget) {
+    await require('./budget.cjs').single(t);
+    assert.throws(t.remaining,{code:'BUDGET'});
+  } else if(recovery) {
     await require('./faults.cjs').crash(t,true);
   } else if(expiry) {
     const s=t.subjects[0];
