@@ -7,8 +7,9 @@ const m=require('./metadata-v1.cjs');
 async function forwardMetadata(req,res,p,secret,port,publicIPv4){
   const send=(status,data)=>{
     if(!res.destroyed){
-      res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
-      res.end(JSON.stringify(data));
+      const payload=Buffer.from(JSON.stringify(data));
+      res.writeHead(status,{'Content-Length':payload.length,'Content-Type':'application/json','Cache-Control':'no-store'});
+      res.end(payload);
     }
   };
   try{
