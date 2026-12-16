@@ -1,0 +1,13 @@
+{
+  "id": "lab-<12-lowercase-hex>",
+  "vip": "<approved-forwarding-rule-address>",
+  "units": ["<id>-relay", "<id>-portal", "<id>-gateway"],
+  "configSha256": "<sha256-of-exact-campaign-json>",
+  "codeSha256": "<ctl-manifest-codeSha256>",
+  "expires": 0,
+  "filtersSha256": "<reviewed-after-filters-digest>",
+  "siteApproved": false,
+  "firewallReviewed": false,
+  "authorized": false,
+  "releaseLocalState": false
+}

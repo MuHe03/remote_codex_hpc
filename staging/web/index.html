@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>合成会话库 · Staging</title>
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/library.css">
+<main>
+  <small>STAGING · SYNTHETIC ONLY</small>
+  <h1>合成会话库</h1>
+  <form id="auth-gate">
+    <label for="password">本次测试的独立口令</label>
+    <input type="password" id="password" required autocomplete="off" maxlength="64">
+    <button>登录</button>
+    <p role="status"></p>
+  </form>
+  <section hidden><button class="lib-launch">浏览会话库</button> <button id="logout">退出</button></section>
+</main>
+<script src="/lab.js"></script>
+<script src="/library.js"></script>
+</html>

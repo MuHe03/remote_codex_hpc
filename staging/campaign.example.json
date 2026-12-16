@@ -1,0 +1,21 @@
+{
+  "id": "lab-<12-lowercase-hex>",
+  "vip": "<approved-forwarding-rule-address>",
+  "egress": ["<approved-site-egress>"],
+  "nic": "<primary-interface>",
+  "wg": "<wireguard-interface>",
+  "portalName": "catalog-lab.test",
+  "portalIP": "<wireguard-local-address>",
+  "peers": ["<laptop-tunnel-address>", "<phone-tunnel-address>"],
+  "linkCA": "<sha256-der-lowercase>",
+  "uiCA": "<sha256-der-lowercase>",
+  "linkLeaf": "<sha256-der-lowercase>",
+  "uiLeaf": "<sha256-der-lowercase>",
+  "clients": {"lab-index-01":"<sha256-der-lowercase>"},
+  "sources": 1,
+  "heartbeatSeconds": 30,
+  "sessions": 101,
+  "requests": 300,
+  "start": 0,
+  "end": 0
+}

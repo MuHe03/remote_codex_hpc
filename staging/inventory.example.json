@@ -1,0 +1,14 @@
+{
+  "campaign": "<id>",
+  "owner": "<owner-reference>",
+  "deadlineUtc": "<absolute-UTC-deadline>",
+  "unchanged": ["primary NAT", "production services", "primary address", "existing WireGuard peers"],
+  "new": [
+    {"type":"regional-address", "selfLink":"<new-address-only>", "numericId":"<id>"},
+    {"type":"zonal-target-instance", "selfLink":"<target-only>", "numericId":"<id>"},
+    {"type":"regional-forwarding-rule", "selfLink":"<tcp-443-only>", "numericId":"<id>"}
+  ],
+  "filters": [{"scope":"<cloud-or-host>", "identifier":"<exact-rule-id>", "beforeSha256":"<digest>", "rollback":"<reviewed-action>"}],
+  "trust": ["<lab-ui-ca-fingerprint>", "<lab-link-ca-fingerprint>"],
+  "clients": ["<test-device-private-name-override>", "<test-ca-trust-reference>"]
+}
