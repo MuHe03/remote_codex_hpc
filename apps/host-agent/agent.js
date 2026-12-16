@@ -1,3 +1,9 @@
+// H3: require the approved observe launcher before ANY import.
+if (require.main !== module || process.env.RELAY_SYNC_APPROVED !== 'true' ||
+    process.env.RELAY_AGENT_MODE !== 'observe' ||
+    process.env.RELAY_H3_LAUNCH !== 'approved-profile') {
+  throw new Error('H3_SYNC_DISABLED');
+}
 const fs = require('fs');
 const { spawn } = require('child_process');
 const http = require('http');
@@ -5458,9 +5464,9 @@ async function main() {
   console.log(`[agent] host ${HOST_ID} connecting to ${RELAY_URL}`);
   console.log(`[agent] codex home ${CODEX_HOME}`);
   ensureManagedAgentOwnershipMarker();
-  initializeRecoveredCodexUpdate();
+  if (!limitedMode) initializeRecoveredCodexUpdate();
 
-  const overlayCleanup = CLEAN_LEGACY_MANAGED_OVERLAYS
+  const overlayCleanup = limitedMode ? { removed: 0, diagnostics: [], errors: [] } : CLEAN_LEGACY_MANAGED_OVERLAYS
     ? cleanupStaleApiProfileCodexHomes(CODEX_HOME, {
       // This opt-in is an operator attestation that all previous Agents and
       // app-servers using this CODEX_HOME have already stopped.
