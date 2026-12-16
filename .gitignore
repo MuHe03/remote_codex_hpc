@@ -53,3 +53,15 @@ wg*.conf
 **/relay.token
 **/tls/
 __pycache__/
+
+# Keep issued material, endpoint requests and local evidence out of source control.
+*.bundle
+*.sig
+*.ndjson
+approver.pub
+approval.json
+campaign.json
+request.json
+.relay-synthetic-ledger/
+tools/staging-authority/target.json
+tools/staging-authority/inventory.json
