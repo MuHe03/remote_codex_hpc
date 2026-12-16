@@ -15,22 +15,40 @@ const allowedDir=[/^\d{4}$/, /^(?:0[1-9]|1[0-2])$/, /^(?:0[1-9]|[12]\d|3[01])$/]
 const filePattern=/^rollout-[a-z0-9T_-]{1,180}\.jsonl$/i;
 const filenameUUID=/-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.jsonl$/i;
 
-function createCollector(config) {
+function createCollector(config,options={}) {
   if(process.platform!=='linux') throw new Error('LINUX_REQUIRED');
-  const key=randomBytes(32);
+  const key=options.key||randomBytes(32);
   const digest=text=>createHmac('sha256',key).update(text).digest('hex').slice(0,32);
   let cache=new Map(), previous=new Map();
   function scan() {
     const metrics={directories:0,statCalls:0,opened:0,hits:0,readCalls:0,bytesRead:0,
       invalidRows:0,mappingChecks:0,skipped:0,errors:0,unstable:0};
-    const next=new Map(), records=[];
+    const next=new Map(), records=[], identities=new Map();
+    let files=0,rows=0;
+    const budget=()=>{if(rows>(options.maxFiles??Infinity)||metrics.bytesRead>(options.maxBytes??Infinity)||files>(options.maxFiles??Infinity)) throw new Error('SCAN_LIMIT');};
     const scratch=Buffer.alloc(65536);
     const mark=(obj,op)=>{metrics.statCalls++;return op(obj,{bigint:true});};
     for(const p of config.profiles) {
       const prefix=p.profileId+'|';
       const index=new Map(), covered=new Set(),bindings=new Map();
+      function pSafe(cwd) {
+        if(typeof cwd!=='string'||!options.roots)return false;
+        for(const root of options.roots){
+          if(cwd===root)return true;
+          if(!cwd.startsWith(root+'/'))continue;
+          let current=root;
+          for(const segment of cwd.slice(root.length+1).split('/')){
+            if(!segment||segment==='.'||segment==='..')return false;
+            current+='/'+segment;
+            if(!mark(current,fs.lstatSync).isDirectory())return false;
+          }
+          return true;
+        }
+        return false;
+      }
       function projectBinding(cwd) {
         if (!cwd) return {projectId:null,volatile:false};
+        if(options.strict && !pSafe(cwd))return {projectId:null,volatile:true};
         const k=digest(cwd);
         if(!bindings.has(k)) {
           metrics.mappingChecks++;
@@ -39,16 +57,17 @@ function createCollector(config) {
         return bindings.get(k);
       }
       function read(parent,name,relative,isIndex) {
-        const location=child(parent,name);
+        files++;budget();const location=child(parent,name);
         let fd;
         try {
           const st=mark(location,fs.lstatSync);
           if(!safeFile(st)){metrics.skipped++;return;}
           const ref=digest(prefix+relative);
+          if(!isIndex) identities.set(ref,digest(prefix+'inode|'+st.dev+'|'+st.ino+'|'+st.birthtimeNs));
           const sig=signature(st);
           let saved=cache.get(ref);
           if(saved?.sig===sig) {
-            metrics.hits++;
+            metrics.hits++;rows+=saved.data.length;budget();
             metrics.invalidRows+=saved.invalid;
           } else {
             fd=fs.openSync(location,fileFlags);
@@ -59,8 +78,9 @@ function createCollector(config) {
             const data=[];
             const fileId=name.match(filenameUUID)?.[1]||null;
             readProjection(fd,isIndex,row=>{
+              rows++;budget();
               data.push(isIndex?fromIndex(row):fromHeader(row,fileId,projectBinding(row.cwd)));
-            },metrics,scratch);
+            },metrics,scratch,budget); budget();
             const after=mark(fd,fs.fstatSync);
             if(signature(after)!==sig||signature(mark(location,fs.lstatSync))!==sig){
               metrics.unstable++;return;
@@ -72,6 +92,7 @@ function createCollector(config) {
           if(isIndex) {
             let pos=0;
             for(const item of saved.data) {
+              if(options.strict&&!item.id){metrics.invalidRows++;continue;}
               const id=item.id??digest(ref+'|'+pos);
               const prior=index.get(id);
               if(!prior || (item.updated||'')>=(prior.updated||'')) index.set(id,item);
@@ -100,7 +121,7 @@ function createCollector(config) {
             }
           }
         } catch(err) {
-          if(!(depth===0&&fd===undefined&&err.code==='ENOENT'))metrics.errors++;
+          if(options.strict||!(depth===0&&fd===undefined&&err.code==='ENOENT'))metrics.errors++;
         } finally { if(fd!==undefined) fs.closeSync(fd); }
       }
       let home;
@@ -125,7 +146,7 @@ function createCollector(config) {
     // No deletion protocol. Never turn missing or incomplete scans into tombstones.
     previous=current;
     cache=next;
-    return {records,changed,metrics};
+    rows=records.length;budget(); return {records,changed,metrics,identities};
   }
   function invalidate() {cache.clear(); previous.clear();}
   return {scan,invalidate,inspectCache:()=>JSON.stringify([Array.from(cache),Array.from(previous)])};
