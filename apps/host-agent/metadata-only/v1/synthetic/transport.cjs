@@ -2,6 +2,7 @@
 const https=require('node:https');
 const tls=require('node:tls');
 const {X509Certificate}=require('node:crypto');
+const {uuid,day}=require('../../fixtures.cjs');
 const {authorized,sha}=require('./approval.cjs');
 const {api,must,encode,response}=require('../protocol.cjs');
 
@@ -17,6 +18,16 @@ function transport(g,budget,signal){
   async function post(action,body){
     must(['register','heartbeat','events','release'].includes(action),'ROUTE');
     const raw=encode(action,body,g.policy);
+    if(action==='events'){
+      must(g.role==='index'&&body.sync==='full'&&body.sessions.length>0,'DATA');
+      for(const row of body.sessions){
+        const i=Number.parseInt(row.nativeThreadId?.slice(-12),16);
+        must(i>=1&&i<=g.count&&row.nativeThreadId===uuid(i)&&row.threadEvidence==='session_meta'&&
+          row.projectId===g.policy.projectIds[(i-1)%3]&&row.createdSource==='session_meta'&&
+          row.createdAt===new Date(day).toISOString()&&!Object.hasOwn(row,'lastActivityAt')&&
+          !Object.hasOwn(row,'activitySource')&&Date.parse(row.observedAt)>=g.start&&Date.parse(row.observedAt)<g.end,'DATA');
+      }
+    }
     const release=action==='release';
     if(!release)signal.throwIfAborted();
     budget.reserve(action);

@@ -76,7 +76,7 @@ function budget(g){
     must(deadline>mono()&&Date.now()>=g.start,'EXPIRED');
     db.prepare('UPDATE quota SET grant=?,deadline=?,started=1 WHERE id=1').run(g.approvalHash,deadline);
     db.exec('COMMIT');
-    const left=release=>Math.min(deadline-mono(),g.end-Date.now())-(release?0:Math.min(10000,Math.floor((g.end-g.start)/5)));
+    const left=release=>Date.now()<g.start?0:Math.min(deadline-mono(),g.end-Date.now())-(release?0:Math.min(10000,Math.floor((g.end-g.start)/5)));
     const reserve=action=>{
       const release=action==='release';
       must(Date.now()>=g.start&&left(release)>0,'EXPIRED');

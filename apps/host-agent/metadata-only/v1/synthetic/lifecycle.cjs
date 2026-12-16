@@ -11,7 +11,8 @@ async function lifecycle(g,budget,db,prepare,hold=false){
   const net=transport(g,budget,signal),instance=randomUUID(),header=common(g.policy,instance);
   const result={pages:0,duplicates:0,released:false};
   let worker,registered=false,closing=false,replay=false,active,failures=0;
-  const stop=()=>controller.abort(Error('STOPPED'));
+  let orderly=false;
+  const stop=()=>{orderly=true;controller.abort(Error('STOPPED'));};
   process.once('SIGINT',stop);process.once('SIGTERM',stop);
   const timer=setTimeout(stop,Math.max(0,budget.left(false)));
   async function backoff(e){
@@ -33,7 +34,7 @@ async function lifecycle(g,budget,db,prepare,hold=false){
     worker=new Worker(require.resolve('./ticker.cjs'),{env:{},execArgv:[],
       workerData:{end:g.end,hash:g.approvalHash}});
     await new Promise((resolve,reject)=>{
-      const broken=()=>{if(!closing){stop();reject(Error('WORKER'));}};
+      const broken=()=>{if(!closing){controller.abort(Error('WORKER'));reject(Error('WORKER'));}};
       worker.on('error',broken);
       worker.on('exit',broken);
       signal.addEventListener('abort',()=>reject(Error('STOPPED')),{once:true});
@@ -79,8 +80,11 @@ async function lifecycle(g,budget,db,prepare,hold=false){
       if(!db.get('scan')&&!db.get('progress').fullComplete)prepare();
       await drain();
     }
-    if(hold)await delay(Math.max(0,budget.left(false)),undefined,{signal});
-    signal.throwIfAborted();
+    if(hold){
+      try{await delay(Math.max(0,budget.left(false)),undefined,{signal});}
+      catch(e){if(!orderly)throw e;}
+    }
+    if(!orderly)signal.throwIfAborted();
   }finally{
     closing=true;clearTimeout(timer);
     controller.abort();
