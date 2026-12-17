@@ -75,7 +75,8 @@ def exercise(code, reg, cid):
             cmd[-2] = str(code/"staging/tests/joint/probe.cjs")
             cmd.insert(1, "--property=PrivateNetwork=yes")
             cmd.insert(1, "--property=ReadOnlyPaths="+str(code))
-            cmd[cmd.index("--property=RuntimeMaxSec=1800")] = "--property=RuntimeMaxSec=40"
+            timeout = next(x for x in cmd if x.startswith("--property=RuntimeMaxSec="))
+            require(3 < int(timeout.split("=")[-1]) <= 21, "deadline watchdog")
             ctl.run(*cmd)
             started.append(unit)
         uids = set()

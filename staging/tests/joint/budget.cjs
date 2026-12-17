@@ -62,4 +62,4 @@ async function main() {
   if(!baseline) await campaign({},single);
 }
 if(require.main===module) main().catch(report);
-module.exports={header};
+module.exports={header,single};

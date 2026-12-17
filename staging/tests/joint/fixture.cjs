@@ -33,7 +33,7 @@ function row(file,sql) {
   const db=new DatabaseSync(file,{readOnly:true});
   try { return {...db.prepare(sql).get()}; } finally { db.close(); }
 }
-function fixture(sources=1,ttl=240000) {
+function fixture(sources=1,ttl=240000,laptop=false) {
   const dir=fs.mkdtempSync('/tmp/catalog-v1-');
   const files=name=>fs.readFileSync(dir+'/'+name);
   const openssl=(...args)=>execFileSync('openssl',args,{cwd:dir,stdio:'ignore'});
@@ -41,7 +41,7 @@ function fixture(sources=1,ttl=240000) {
   const subjects=[];
   const times={start:Date.now()-1000,end:Date.now()+ttl};
   const c={...times,id:'lab-'+crypto.randomBytes(6).toString('hex'),vip,
-    portalName:'catalog.test',portalIP:ui,peers:[vip,'127.0.0.4'],egress:[vip],
+    portalName:laptop?'catalog-lab.test':'catalog.test',portalIP:ui,peers:[vip,'127.0.0.4'],egress:[vip],
     sources,heartbeatSeconds:30,requests:sources===1?120:300,sessions:101,clients:{}};
   const cleanup=()=>{
     for(const s of subjects) fs.rmSync(s.dir,{recursive:true,force:true});
@@ -68,6 +68,14 @@ function fixture(sources=1,ttl=240000) {
       s.local=sql=>row(root+'/'+host+'/'+host+'.sqlite',sql);
       s.spent=()=>row(root+'/budget.sqlite','SELECT spent FROM quota').spent;
       if(s.req.count) assert(s.read('generated.ndjson').includes(tag));
+    }
+    const result={dir,files,c,subjects,issue,cleanup,
+      db:sql=>row(dir+'/catalog/portal-library.sqlite',sql),
+      used:()=>row(dir+'/counter/budget.sqlite','SELECT used FROM budget').used};
+    if(laptop) {
+      assert.equal(sources,1);
+      // No reference CA, local signer or preinstalled client material.
+      return result;
     }
     for(const [name,cn] of [['link-ca','Synthetic Test Root'],['ui-ca','Synthetic UI Root']])
       openssl('req','-x509',...key,'-days','1','-subj','/CN='+cn,'-keyout',name+'.key','-out',name+'.crt');
@@ -107,9 +115,7 @@ function fixture(sources=1,ttl=240000) {
     assert.equal(policies(c,files).pins.size,sources);
     serverTLS(c,files);
     serverTLS(c,files,true);
-    return {dir,files,c,subjects,issue,cleanup,
-      db:sql=>row(dir+'/catalog/portal-library.sqlite',sql),
-      used:()=>row(dir+'/counter/budget.sqlite','SELECT used FROM budget').used};
+    return result;
   } catch(e) {cleanup();throw e;}
 }
 module.exports={fixture,cli,isolated,v,syn,env,tag,hosts,vip,ui,der,spki};

@@ -107,7 +107,7 @@ function observe(t,s) {
   });
 }
 async function campaign(options,fn) {
-  const t=fixture(options.sources,options.ttl);
+  const t=fixture(options.sources,options.ttl,options.laptop);
   const {c,subjects,files,dir}=t;
   const host=c.portalName+':8443';
   const children=new Set();
@@ -136,7 +136,7 @@ async function campaign(options,fn) {
       s.dir,s.anchor,mode],{env,stdio:['ignore','pipe','pipe']});
     children.add(proc);
     t.last=proc;
-    const timer=setTimeout(()=>proc.kill('SIGKILL'),65000);
+    const timer=setTimeout(()=>proc.kill('SIGKILL'),options.laptop?95000:65000);
     const out=[],err=[];
     proc.stdout.on('data',b=>out.push(b));
     proc.stderr.on('data',b=>err.push(b));
@@ -153,6 +153,7 @@ async function campaign(options,fn) {
     return JSON.parse(stdout);
   };
   try {
+    if(options.laptop) assert(options.authority);
     if(options.authority) await options.authority(t);
     else for(const s of subjects) s.approve(19443);
     await t.startRelay();
@@ -163,7 +164,7 @@ async function campaign(options,fn) {
   } finally {
     for(const child of children) child.kill('SIGKILL');
     await Promise.all([t.gateway,t.portal,t.relay].map(close));
-    t.cleanup();
+    try { t.disposeIssuer?.(); } finally { t.cleanup(); }
     assert(!fs.existsSync(t.dir) && subjects.every(s=>!fs.existsSync(s.dir)));
   }
 }

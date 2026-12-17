@@ -159,4 +159,5 @@ async function main() {
   await campaign({sources:3},denied);
   await campaign({ttl:14000},margin);
 }
-main().catch(report);
+if(require.main===module) main().catch(report);
+module.exports={crash};

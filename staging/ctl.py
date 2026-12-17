@@ -20,7 +20,7 @@ REGISTRY = Path("/etc/relay-lab")
 INSTALL = Path("/opt/relay-lab")
 STATE = Path("/var/lib")
 NODE = Path("/opt/node/bin/node")
-FILES = """staging/start.cjs staging/policy.cjs staging/servers.cjs
+FILES = """staging/network.cjs staging/start.cjs staging/policy.cjs staging/servers.cjs
 staging/web/index.html staging/web/lab.css staging/web/lab.js
 apps/mobile-web/public/library.js apps/mobile-web/public/library.css
 apps/relay/portal-library.js apps/relay/metadata-http.js
@@ -96,13 +96,18 @@ def stop_all(names):
 
 
 def command(c, role, root, code):
+    # Recompute on every role start, including restarts. The application
+    # enforces the signed end. A separate watchdog bounds a stalled event loop.
+    left = c["end"] - time.time_ns() // 1_000_000
+    require(0 < left <= 1_800_000)
+    watchdog = min(1800, (left + 999) // 1000 + 3)
     unit = c["id"] + "-" + role
     cpu, memory, heap = {"gateway": (15, 72, 32), "relay": (30, 120, 56), "portal": (15, 72, 32)}[role]
     props = ["DynamicUser=yes", "StateDirectory="+unit, "StateDirectoryMode=0700",
              "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
              "NoNewPrivileges=yes", "RestrictSUIDSGID=yes", "ProtectKernelTunables=yes",
              "ProtectControlGroups=yes", "RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET",
-             "UMask=0077", "Restart=no", "TimeoutStopSec=5", "RuntimeMaxSec=1800",
+             "UMask=0077", "Restart=no", "TimeoutStopSec=5", f"RuntimeMaxSec={watchdog}",
              "LimitCORE=0", "LimitNOFILE=128", "TasksMax=32", "Nice=10",
              f"CPUQuota={cpu}%", f"MemoryMax={memory}M", "MemorySwapMax=0",
              "StandardOutput=null", "StandardError=journal"]
@@ -130,11 +135,15 @@ def inventory(root, cid):
     return c, a
 
 
+def filters_hash():
+    reviewed = re.sub(r"packets \d+ bytes \d+", "counters", run("nft", "list", "ruleset"))
+    return sha(reviewed.encode())
+
+
 def prepare(c, a, root, code):
     require(a["authorized"] is True and a["firewallReviewed"] is True and a["siteApproved"] is True)
     require(not (root/"revoked").exists() and c["end"] > time.time()*1000)
-    reviewed = re.sub(r"packets \d+ bytes \d+", "counters", run("nft", "list", "ruleset"))
-    require(a["filtersSha256"] == sha(reviewed.encode()))
+    require(a["filtersSha256"] == filters_hash())
     require(NODE.is_file() and NODE.stat().st_uid == 0 and not NODE.stat().st_mode & 0o022)
     for role in ROLES:
         for name in credentials(role, c["sources"]):
@@ -152,7 +161,9 @@ def prepare(c, a, root, code):
             require(not p.is_symlink() and p.stat().st_uid == 0 and not p.stat().st_mode & 0o022)
     else:
         require(fingerprint(bundle(SRC)) == a["codeSha256"])
-    run(str(NODE), code/"staging/start.cjs" if code.exists() else SRC/"staging/start.cjs", "check", root)
+    scripts = (code if code.exists() else SRC)/"staging"
+    run(str(NODE), scripts/"network.cjs", "after", root/"campaign.json")
+    run(str(NODE), scripts/"start.cjs", "check", root)
 
 
 def clean_state(base, name, campaign):
@@ -231,6 +242,8 @@ def control(root, cid, action):
                     time.sleep(0.15)
                 else:
                     raise RuntimeError("startup")
+            run(str(NODE), code/"staging/network.cjs", "live", root/"campaign.json")
+            require(a["filtersSha256"] == filters_hash())
         except Exception:
             stop_all(names)
             raise
