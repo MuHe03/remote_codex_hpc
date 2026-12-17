@@ -59,6 +59,25 @@ function test() {
   for(const bad of [{vip:ip(4)},{port:80},{primary:ip(1)},{state:'planned'},{checked:now-300000},
     {id:'new'},{deadline:t.c.end},{egress:ip(5)}]) assert.throws(()=>evidence(p,{...proof,...bad},now));
   assert.throws(()=>evidence(p,{...proof,checked:now+500000},now+500000),/TRANSFER/);
+  const receipt=mkdir(path.join(base,'receipt'));
+  const scope=bytes({id,primary:proof.primary,primaryId:'987',vmId:proof.vmId,egress:proof.egress,
+    project:'example-lab',deadline:proof.deadline,review:{principalHash:sha('test')}});
+  const paths={vip:'regions/us-west1/addresses',forward:'regions/us-west1/forwardingRules',
+    allow:'global/firewalls',deny:'global/firewalls',target:'zones/us-west1-b/targetInstances'};
+  const items=Object.fromEntries(Object.entries(paths).map(([k,url],i)=>[k,{
+    id:String(i+1),targetId:String(i+1),owner:sha('test'),
+    selfLink:'https://www.googleapis.com/compute/v1/projects/example-lab/'+url+'/'+id+'-'+k}]));
+  const journal={id,config:sha(scope),owner:sha('test'),phase:'attached',vip:proof.vip,deadline:proof.deadline,items};
+  save(path.join(receipt,'verified.json'),bytes(proof));
+  save(path.join(receipt,'scope.json'),scope);
+  const update=()=>fs.writeFileSync(path.join(receipt,'journal.json'),bytes(journal));
+  update();
+  const {reviewed}=require('./remote.cjs');
+  assert.match(reviewed(p,receipt,now),/^[a-f0-9]{64}$/);
+  journal.phase='cleaning';update();
+  assert.throws(()=>reviewed(p,receipt,now),/JOURNAL/);
+  journal.phase='attached';items.deny.deleteIntent='pending';update();
+  assert.throws(()=>reviewed(p,receipt,now),/ITEM/);
   available(db,t);
   const use = (h,dt)=>ticket(db,id,h,'issue',now+dt);
   assert.throws(()=>use(hash,0));

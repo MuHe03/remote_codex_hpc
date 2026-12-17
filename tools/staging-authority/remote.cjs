@@ -56,6 +56,29 @@ function evidence(p,proof,now) {
   check(c.start>=now+180000,'TRANSFER_LEAD');
   return sha(bytes({plan:p.digest,proof}));
 }
+// The cloud operator writes these three files independently of the incoming CSR folder.
+// Reject stale, detached or mixed campaign records even during interactive confirmation.
+function reviewed(p,dir,now) {
+  const proof = api.parse(read(dir,'verified.json'));
+  const scope = read(dir,'scope.json');
+  const cfg = JSON.parse(scope.toString('utf8'));
+  const journal = JSON.parse(read(dir,'journal.json').toString('utf8'));
+  check(journal.config===sha(scope) && journal.phase==='attached' && journal.id===cfg.id &&
+    journal.vip===proof.vip && journal.owner===cfg.review.principalHash &&
+    cfg.id===proof.id && cfg.primary===proof.primary && cfg.vmId===proof.vmId &&
+    cfg.egress===proof.egress && cfg.deadline===proof.deadline && journal.deadline===proof.deadline &&
+    cfg.primaryId!==proof.addressId,'B1_JOURNAL');
+  const prefix='https://www.googleapis.com/compute/v1/projects/'+cfg.project+'/';
+  const paths={vip:'regions/us-west1/addresses',forward:'regions/us-west1/forwardingRules',
+    allow:'global/firewalls',deny:'global/firewalls',target:'zones/us-west1-b/targetInstances'};
+  for (const [kind,url] of Object.entries(paths)) {
+    const item=journal.items[kind];
+    check(item?.id && item.id===item.targetId && !item.removed && !item.deleteIntent &&
+      item.owner===journal.owner && item.selfLink===prefix+url+'/'+cfg.id+'-'+kind,'B1_ITEM');
+  }
+  check(journal.items.vip.id===proof.addressId && journal.items.forward.id===proof.forwardId,'B1_IDS');
+  return sha(bytes({campaign:journal.config,operation:evidence(p,proof,now),items:journal.items}));
+}
 // A separate table deliberately outlives signing errors. A crash consumes the operation.
 function ticket(db,id,digest,op,now,plan=digest) {
   db.exec('BEGIN IMMEDIATE');
@@ -96,7 +119,7 @@ async function main([input,op='dry-run',output,...rest]) {
   const {t,csrs} = p;
   const {id} = t.c;
   const proofDir = path.join(home,'b1',id);
-  const proof = ()=>evidence(p,api.parse(read(proofDir,'verified.json')),Date.now());
+  const proof = ()=>reviewed(p,proofDir,Date.now());
   if (op==='dry-run' || op==='verify') {
     const db = fs.existsSync(file)?new DatabaseSync(file,{readOnly:true}):null;
     try {
@@ -136,7 +159,7 @@ async function main([input,op='dry-run',output,...rest]) {
     console.log('Issued. Use the private campaign inventory for independent anchor delivery.');
   } finally { db.close(); }
 }
-module.exports = {takePermit,prepare,evidence,ticket};
+module.exports = {takePermit,prepare,evidence,ticket,reviewed};
 if (require.main===module) main(process.argv.slice(2)).catch(e=>{
   console.error('REFUSED',/^[A-Z_]{2,40}$/.test(e.message)?e.message:'CHECK_INPUT_OR_LEDGER');
   process.exitCode=1;

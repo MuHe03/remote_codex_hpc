@@ -16,7 +16,7 @@
 
 在本目录运行以下独立步骤。尖括号仅表示本地参数。身份、请求、目标、代码或时间有变更时重新审查，不能复用已消费的操作。
 
-1. node remote.cjs INPUT 默认只读，输出文件摘要和计划摘要。没有已验证的云记录时 operation 为 null，不能批准。用 B1 的 verify 刷新受限本地目录内的 verified.json，手工核对资源 ID、生产地址排除、出口、控制台和站点证据。重新 dry-run，核对 operation。此记录只表明云资源检查通过。
+1. node remote.cjs INPUT 默认只读，输出文件摘要和计划摘要。没有已验证的云记录时 operation 为 null，不能批准。用 B1 的 verify 刷新受限本地目录内的 verified.json，手工核对资源 ID、生产地址排除、出口、控制台和站点证据。重新 dry-run，核对 operation。再次比对云端证明、scope.json 的原始摘要与 journal.json 中五项资源的数字 ID、所有者、链接和当前状态。清理中或失配会拒绝。此记录只表明云资源检查通过。
 2. 获得独立操作许可后，node remote.cjs INPUT approve-once 在本地交互终端复核完整摘要并确认。审批记录只适用这个计划和同一份五分钟内的云证明。随后在 90 秒内运行 node remote.cjs INPUT issue。默认提前至少 3 分钟，建议提前 10 分钟签发。不要在这两步之间刷新证明。任何失败或超时都停止并对账。用新 Campaign 重新申请，禁止回滚台账。签发前消耗许可，在写出授权签名前持久化窗口和 run 占用。
 3. 输出保存在本地应用数据目录的 .relay-synthetic-ledger/b1/ID/issued。运行 node remote.cjs INPUT verify OUTPUT。VM 仅接收 vm 目录中的公开材料。其 approval.json 是独立模板，全部审核开关保持 false，过滤摘要必须由现场人员审查填写。Sender 只接收 lab-index-01 目录的六个文件到原有 work/reply，含 server.crt 供预检核对，文件 0600，目录 0700。接收人从另一条已认证渠道核对 inventory.json 中 approverFileSha256，不能从同包自取信任。签名为对 approval.json 精确字节计算的 64 字节 Ed25519，证书 DER、SPKI、PEM 原始字节各有独立用途。
 4. Sender 默认 600 秒，最短 120 秒，最长 1740 秒。VM 前后各留 30 秒，总时长上限 1800 秒。云清理截止须晚于 VM 结束至少 120 秒。提前传输全部文件和独立 anchor。开始前只能核对传输摘要，Sender 会拒绝未来窗口。在授权生效后先只读 inspect，再 install，再复查，最后仅按现场授权操作。少于 60 秒预检会拒绝。错过时段、预算不足或检查失败立即退出，不延长签名。
