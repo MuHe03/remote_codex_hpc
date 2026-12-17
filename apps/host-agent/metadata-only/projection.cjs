@@ -4,7 +4,7 @@
 const {isUtf8} = require('node:buffer');
 const HEX = n => n>=48 && n<=57 || n>=65 && n<=70 || n>=97 && n<=102;
 const FAIL = Symbol('malformed');
-function select(line, index) {
+function select(line, index, strictHeader=false) {
   if (!isUtf8(line)) throw FAIL;
   let pos=0;
   const slots = Object.create(null);
@@ -50,6 +50,10 @@ function select(line, index) {
         }
         const begin=pos;
         const payload = !index && scope==='root' && name==='payload';
+        if(payload && strictHeader) {
+          if(line[begin]!==123) throw FAIL;
+          slots.hasPayload=true;
+        }
         value(depth+1, payload?'meta':null);
         const allowed = scope==='root'
           ? (index?['id','sessionId','updated_at','created_at']:['type','timestamp','sessionId'])
@@ -75,6 +79,7 @@ function select(line, index) {
   }
   if (index) return {id:get('root.id'), fallback:get('root.sessionId'),
     created:get('root.created_at'),updated:get('root.updated_at')};
+  if(strictHeader && !slots.hasPayload)throw FAIL;
   if (get('root.type')!=='session_meta') return {fallback:get('root.sessionId')};
   return {metaId:get('meta.id'),fallback:get('root.sessionId'),cwd:get('meta.cwd',8192),
     created:get('meta.timestamp'),headerTime:get('root.timestamp')};
@@ -123,4 +128,10 @@ function readProjection(fd,index,consume,metrics,buf,checkBudget=()=>{}) {
     }
   } finally { buf.fill(0,0,high); }
 }
-module.exports={readProjection};
+// Production requires a real session_meta header. Never accept a fallback row here.
+function headerOnly(line) {
+  const result=select(line,false,true);
+  if(!Object.hasOwn(result,'metaId'))throw FAIL;
+  return result;
+}
+module.exports={readProjection,headerOnly};

@@ -1,0 +1,8 @@
+{
+  "purpose": "production-metadata-v1",
+  "hostId": "index-01-profile",
+  "ip": "<approved IPv4>",
+  "caDer": "<root DER SHA256>",
+  "clientDer": "<unique client DER SHA256>",
+  "serverSpki": "<Gateway SPKI DER SHA256>"
+}
