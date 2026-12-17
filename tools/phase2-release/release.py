@@ -63,8 +63,32 @@ def check_lock():
             not any(template["staging"].values()) and not any(template["tls"].values()) and
             not any(template["storage"].values()), "unsafe production template")
 
+
+def history_check():
+    # Review first-parent file changes for every reachable commit, including branches and removed files.
+    ids = git("rev-list", LOCK["baseline"]+"..HEAD").decode().splitlines()
+    seen = set()
+    for commit in ids:
+        message = git("show", "-s", "--format=%an%n%ae%n%cn%n%ce%n%B", commit)
+        require(not FORBIDDEN.search(message), "review commit message")
+        emails = message.splitlines()
+        require(all(mail.endswith((b"@localhost", b"@users.noreply.github.com"))
+                    for mail in [emails[1], emails[3]]), "review attribution")
+        raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", commit+"^",commit).split(b"\0")
+        for i in range(0,len(raw)-1,2):
+            meta, name = raw[i], raw[i+1].decode()
+            _, mode, _, oid, change = meta.split()
+            if change == b"D" or (name,oid) in seen:
+                continue
+            seen.add((name,oid))
+            require(mode in (b"100644",b"100755") and not PRIVATE.search(name), "review path")
+            data = git("cat-file","blob",oid.decode())
+            require(not FORBIDDEN.search(data) and b"\0" not in data, "review historical blob")
+    print("PASS history", len(ids), "commits", len(seen), "versions. Manual review still required.")
+
 def inventory():
     check_lock()
+    history_check()
     head = git("rev-parse", "HEAD").decode().strip()
     entries = {}
     for item in git("ls-tree", "-rz", head).split(b"\0"):
@@ -112,7 +136,7 @@ def offline():
         def run(*cmd):
             result = subprocess.run(cmd, cwd=home, env=env, capture_output=True, timeout=120)
             require(result.returncode == 0, "test failed: "+Path(cmd[-1]).name)
-            print("PASS", Path(cmd[-1]).name)
+            print("PASS", "Node 24" if "-e" in cmd else Path(cmd[-1]).name)
         run("node","-e","process.exit(Number(process.versions.node.split('.')[0])===24?0:1)")
         previous = git("show", LOCK["previousCatalog"]+":apps/relay/portal-library.js")
         require(sha(previous) == LOCK["previousCatalogSha256"], "catalog baseline")
@@ -125,6 +149,11 @@ def offline():
             run("node", str(REPO / name))
         if os.name == "nt":
             run("pwsh","-NoProfile","-File",str(REPO/"tools/staging-b1/offline.tests.ps1"))
+        for k in ("AUTHORITY_OPENSSL","OPENSSL_CONF"):
+            if k in os.environ:
+                require(Path(os.environ[k]).is_absolute(), "absolute OpenSSL paths required")
+                env[k] = os.environ[k]
+        run("node", str(HERE/"handoff.test.cjs"))
 
 def main():
     parser = argparse.ArgumentParser()
