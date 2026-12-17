@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "scope": "metadata-local-audit",
+  "history": true,
+  "network": false,
+  "nonce": "<32 random bytes as 64 lower-case hex characters>",
+  "start": 0,
+  "end": 0,
+  "control": "<SHA256 of canonical control directory path in UTF-8>",
+  "config": "<SHA256 of exact config.json bytes>",
+  "head": null,
+  "preview": null,
+  "endpoint": null
+}

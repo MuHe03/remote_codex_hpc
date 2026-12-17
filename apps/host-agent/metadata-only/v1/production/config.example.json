@@ -1,0 +1,18 @@
+{
+  "serverId": "cluster",
+  "profileId": "profile",
+  "nodeId": "index-01",
+  "hostId": "index-01-profile",
+  "role": "index",
+  "home": "/example/private/history",
+  "projects": [{"root": "/example/project", "projectId": "sample"}],
+  "state": "/example/local/private-state",
+  "archive": "/example/durable/private-snapshots",
+  "maxFiles": 1000,
+  "maxBytes": 67108864,
+  "maxSeconds": 120,
+  "readBlock": 1,
+  "activity": "omit",
+  "deltaSeconds": 600,
+  "fullSeconds": 86400
+}
