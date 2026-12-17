@@ -1,6 +1,6 @@
 # Reproduce the offline checks
 
-For the signed Synthetic Sender, use the [Phase 2C-3B joint suite](tests/joint/README.md). The procedure below remains a regression for the earlier loopback client. On the current Gateway it also checks separate source allowances and release capacity.
+For the single-Index Synthetic Sender, use the [Laptop authority and preflight suite](tests/joint/README.md#laptop-authority-and-preflight). The procedure below remains a regression for the earlier loopback client. On the current Gateway it also checks separate source allowances and release capacity.
 
 Use an isolated disposable network namespace with only loopback, a non-root test identity, a temporary home and private temporary storage. Make this source tree and a separately verified Sender tree readable there. Provide Node 24, iproute2, Python 3, OpenSSL and a POSIX shell. No site storage or deployment credentials are inputs. Do not run a site Agent.
 
