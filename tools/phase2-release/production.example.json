@@ -1,0 +1,47 @@
+{
+  "templateOnly": true,
+  "environment": "production",
+  "gateway": {
+    "ingress": "existing-primary",
+    "publicIPv4": null,
+    "port": 443,
+    "clientAuth": "required",
+    "identityPolicy": null,
+    "agentAccess": "metadata-only",
+    "fallbackToPortal": false
+  },
+  "portal": {
+    "network": "wireguard-only",
+    "bind": null,
+    "port": 443,
+    "public": false
+  },
+  "tls": {
+    "linkTrustRef": null,
+    "portalTrustRef": null,
+    "gatewayKeyRef": null,
+    "portalKeyRef": null,
+    "clientKeyRef": null,
+    "clientFingerprint": null
+  },
+  "storage": {
+    "relayStateRef": null,
+    "agentStateRef": null,
+    "backupRef": null
+  },
+  "staging": {
+    "shareKeys": false,
+    "shareTrust": false,
+    "shareApprovals": false,
+    "shareState": false,
+    "retainVIP": false
+  },
+  "capabilities": {
+    "runtime": false,
+    "historySync": false,
+    "h4": false,
+    "autoResume": false,
+    "execute": false
+  },
+  "startEnabled": false
+}
