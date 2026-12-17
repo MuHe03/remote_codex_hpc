@@ -28,7 +28,14 @@ for act in ctl.ACTIONS:
     assert subprocess.check_output(cmd).startswith(b"DRY RUN")
     assert subprocess.run(cmd + ["--apply"], capture_output=True).returncode == 1
 for role, name in zip(ctl.ROLES, units):
-    args = ctl.command(dict(id=cid, sources=1), role, Path("/fixture"), Path("/code"))
+    with patch.object(ctl.time, "time_ns", return_value=1000000000):
+        def build(left):
+            return ctl.command(dict(id=cid, sources=1, end=1000+left), role, Path("/fixture"), Path("/code"))
+        refused(build, 0)
+        refused(build, 1800001)
+        assert "--property=RuntimeMaxSec=663" in build(660000)
+        assert "--property=RuntimeMaxSec=13" in build(9499)
+        args = build(1800000)
     assert "--unit="+name in args
     assert "--property=Restart=no" in args
     assert "--property=RuntimeMaxSec=1800" in args

@@ -96,13 +96,18 @@ def stop_all(names):
 
 
 def command(c, role, root, code):
+    # Recompute on every role start, including restarts. The application
+    # enforces the signed end. A separate watchdog bounds a stalled event loop.
+    left = c["end"] - time.time_ns() // 1_000_000
+    require(0 < left <= 1_800_000)
+    watchdog = min(1800, (left + 999) // 1000 + 3)
     unit = c["id"] + "-" + role
     cpu, memory, heap = {"gateway": (15, 72, 32), "relay": (30, 120, 56), "portal": (15, 72, 32)}[role]
     props = ["DynamicUser=yes", "StateDirectory="+unit, "StateDirectoryMode=0700",
              "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
              "NoNewPrivileges=yes", "RestrictSUIDSGID=yes", "ProtectKernelTunables=yes",
              "ProtectControlGroups=yes", "RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET",
-             "UMask=0077", "Restart=no", "TimeoutStopSec=5", "RuntimeMaxSec=1800",
+             "UMask=0077", "Restart=no", "TimeoutStopSec=5", f"RuntimeMaxSec={watchdog}",
              "LimitCORE=0", "LimitNOFILE=128", "TasksMax=32", "Nice=10",
              f"CPUQuota={cpu}%", f"MemoryMax={memory}M", "MemorySwapMax=0",
              "StandardOutput=null", "StandardError=journal"]

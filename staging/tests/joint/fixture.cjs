@@ -41,7 +41,7 @@ function fixture(sources=1,ttl=240000,laptop=false) {
   const subjects=[];
   const times={start:Date.now()-1000,end:Date.now()+ttl};
   const c={...times,id:'lab-'+crypto.randomBytes(6).toString('hex'),vip,
-    portalName:'catalog.test',portalIP:ui,peers:[vip,'127.0.0.4'],egress:[vip],
+    portalName:laptop?'catalog-lab.test':'catalog.test',portalIP:ui,peers:[vip,'127.0.0.4'],egress:[vip],
     sources,heartbeatSeconds:30,requests:sources===1?120:300,sessions:101,clients:{}};
   const cleanup=()=>{
     for(const s of subjects) fs.rmSync(s.dir,{recursive:true,force:true});

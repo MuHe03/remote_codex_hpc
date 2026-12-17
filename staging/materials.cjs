@@ -69,13 +69,20 @@ function checkedBundle(dir,keys,id,configSha256,codeSha256) {
   ok(p.hostId===host && !p.nodeOnly && !p.allowRuntime);
   return {c,a,files};
 }
+// Match the dedicated Laptop remote planner, including both 30 s margins.
+function remoteScope(c) {
+  ok(c.sources===1 && c.sessions===101 && c.requests===120 && c.heartbeatSeconds===30);
+  ok(c.egress.length===1 && c.portalName==='catalog-lab.test');
+  const duration=c.end-c.start;
+  ok(duration>=180000 && duration<=1800000);
+}
 // Only the privileged preparer can promote a validated, non-loopback bundle.
 // Tests can inspect signed selftest files, never import them for deployment.
 function verifyRemote(dir,keys,id,config,code) {
   const bundle=checkedBundle(dir,keys,id,config,code);
   const {c}=bundle;
   checkConfig(c);
-  ok(new Set(c.egress).size===c.egress.length && !c.portalName.startsWith('-') && !c.portalName.endsWith('-.test'));
+  remoteScope(c);
   return bundle;
 }
 if(require.main===module) {
@@ -90,4 +97,4 @@ if(require.main===module) {
     process.exitCode=1;
   }
 }
-module.exports={leafKeys,checkedBundle,verifyRemote,publicNames};
+module.exports={leafKeys,checkedBundle,verifyRemote,publicNames,remoteScope};
