@@ -6,7 +6,7 @@
   "previousCatalogSha256": "7facc2cb89f43617d6c35aa08bd84695cf4c306dbab32faa78a3b41263a390a2",
   "stagingManifest": "ce043e5c733a995083dbd4f96c504fdc78e6a8c02162ad3a4481ce8a74334dde",
   "sources": {
-    "miyabi/phase2d-production-agent": null,
+    "miyabi/phase2d-production-agent": "33c6f042e10b5f04287e041b7a40e6f2f6cd2e33",
     "vm/phase2e-production-server": null
   },
   "nodeMajor": 24,
