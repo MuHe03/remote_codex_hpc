@@ -15,12 +15,12 @@ function ssl(cwd,args,input) {
   check(r.status===0,'OPENSSL_FAILED');
   return r;
 }
-function inspect(t) {
+function inspect(t,snapshot,bridge=false) {
   check(/^OpenSSL 3\./.test(ssl(__dirname,['version']).stdout),'OPENSSL_VERSION');
   const csrs = new Map();
   const seen = new Set();
-  for (const n of ['gateway','portal',...t.names]) {
-    const pem = read(t.dir,n+'.csr');
+  for (const n of ['gateway',...bridge?[]:['portal'],...t.names]) {
+    const pem = snapshot ? snapshot[n] : read(t.dir,n+'.csr');
     check(pem.toString().length===pem.length &&
       /^-----BEGIN CERTIFICATE REQUEST-----\r?\n[A-Za-z\d+/=\r\n]+-----END CERTIFICATE REQUEST-----(?:\r?\n)?$/.test(pem.toString()),'CSR_PEM');
     const req = (...args)=>ssl(__dirname,['req','-noout',...args],pem);
@@ -44,15 +44,19 @@ function inspect(t) {
     const pin = spki(key);
     check(!seen.has(pin),'REUSED_KEY');
     seen.add(pin);
-    csrs.set(n,{pem,pin,cn,san,server});
+    csrs.set(n,{pem,pin,cn,san,server,curve:detail.namedCurve});
   }
   return csrs;
 }
 const roots = {'link-ca':'Synthetic Test Root','ui-ca':'Synthetic Portal Test Root'};
 function issue(t,csrs,privateDir,out) {
-  check(t.local && t.c.vip==='127.0.0.1','SELFTEST_ONLY');
+  if (t.local) check(t.c.vip==='127.0.0.1','SELFTEST_ONLY');
+  else check(require('./remote.cjs').takePermit(t,csrs),'ONE_SHOT_REQUIRED');
+  // The VM joint fixture supplies a window already in progress (OpenSSL 3.4+).
+  const backdate = t.local && !csrs.has('portal') ?
+    ['-not_before',new Date(t.c.start).toISOString().replace(/[-:T]/g,'').slice(0,14)+'Z'] : [];
   const template = fs.readFileSync(path.resolve(__dirname,'../../staging/leaf.example.cnf'),'utf8');
-  save(path.join(privateDir,'profiles.cnf'),template.replace('<approved-forwarding-address>','127.0.0.1')
+  save(path.join(privateDir,'profiles.cnf'),template.replace('<approved-forwarding-address>',t.c.vip)
     .replace('catalog-lab.test',t.c.portalName));
   const pass = new Map();
   const serial = ()=> '0x01'+crypto.randomBytes(18).toString('hex');
@@ -62,7 +66,7 @@ function issue(t,csrs,privateDir,out) {
       pass.set(name,password);
       const {privateKey} = crypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
       save(path.join(privateDir,name+'.key'),privateKey.export({type:'pkcs8',format:'pem',cipher:'aes-256-cbc',passphrase:password}));
-      ssl(privateDir,['req','-new','-x509','-key',name+'.key','-passin','stdin','-days','1',
+      ssl(privateDir,['req','-new','-x509',...backdate,'-key',name+'.key','-passin','stdin','-days','1',
         '-sha256','-set_serial',serial(),'-subj','/CN='+cn,'-config','profiles.cnf','-extensions','lab_root',
         '-out',path.join(out,name+'.crt')],password);
     }
@@ -70,7 +74,7 @@ function issue(t,csrs,privateDir,out) {
       const ca = name==='portal'?'ui-ca':'link-ca';
       // Only the issuer's extension profile is used. Sign the validated bytes.
       save(path.join(privateDir,name+'.csr'),pem);
-      ssl(privateDir,['x509','-req','-in',name+'.csr','-CA',path.join(out,ca+'.crt'),
+      ssl(privateDir,['x509','-req',...backdate,'-in',name+'.csr','-CA',path.join(out,ca+'.crt'),
         '-CAkey',ca+'.key','-passin','stdin','-set_serial',serial(),'-days','1','-sha256',
         '-extfile','profiles.cnf','-extensions',server?'lab_'+name:'lab_source',
         '-out',path.join(out,name+'.crt')],pass.get(ca));

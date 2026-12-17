@@ -51,7 +51,7 @@ function revoke(db,id) {
 function approval(t,certs,r) {
   const {campaign:c,serverSpkiSha256} = certs;
   const {run,source,count,binding,digest} = r;
-  return bytes({...t.endpoint,run,source,count,binding,digest,start:c.start,end:c.end,
+  return bytes({...t.endpoint,run,source,count,binding,digest,start:t.sender?.start??c.start,end:t.sender?.end??c.end,
     caSha256:c.linkCA,clientSha256:c.clients[source.hostId],serverSpkiSha256});
 }
 function verifyOutput(t,output,anchor,db,csrs) {
@@ -87,6 +87,7 @@ function verifyOutput(t,output,anchor,db,csrs) {
     inventory.approverSpkiSha256 = spki(key);
     inventory.identities.push({source:r.source,run:r.run,count:r.count,dataSha256:r.digest,
       approvalFileSha256:sha(body),clientSpkiSha256:csrs.get(name).pin});
+    if (!t.local) check(read(dest,'server.crt').equals(read(dir,'gateway.crt')),'SERVER_COPY');
     check(read(dest,'ca.crt').equals(read(dir,'link-ca.crt')) &&
       read(dest,'client.crt').equals(read(dir,name+'.crt')),'BUNDLE');
   }
@@ -99,6 +100,9 @@ function localIssue(input,db) {
     available(db,{...t,c:{...t.c,start:now,end:now+600000}});
   } else available(db,t);
   const csrs = inspect(t);
+  return issueBundle(t,db,csrs);
+}
+function issueBundle(t,db,csrs) {
   const output = temp();
   let committed = false;
   try {
@@ -119,7 +123,7 @@ function localIssue(input,db) {
     db.exec('BEGIN IMMEDIATE');
     try {
       available(db,t);
-      check(t.endpoint.approval===localMode && t.endpoint.ip==='127.0.0.1' &&
+      if (t.local) check(t.endpoint.approval===localMode && t.endpoint.ip==='127.0.0.1' &&
         t.endpoint.host==='127.0.0.1' && t.endpoint.port===19443,'LOCAL_ONLY');
       db.prepare('INSERT INTO campaigns VALUES(?,?,?,?)').run(c.id,Date.now(),sha(campaign),anchor);
       save(path.join(vmDir,'campaign.json'),campaign);
@@ -132,6 +136,14 @@ function localIssue(input,db) {
         const host = r.source.hostId;
         const folder = mkdir(path.join(output,host));
         const raw = approval(t,certs,r);
+        if (!t.local) {
+          // Reserve before exposing signed bytes, including on process interruption.
+          check(c.start-Date.now()>=180000,'TRANSFER_LEAD');
+          db.prepare('INSERT INTO grants VALUES(?,?,?,?,?,?)').run(c.id,host,r.run,c.start,c.end,sha(raw));
+          db.exec('COMMIT');
+          db.exec('BEGIN IMMEDIATE');
+          save(path.join(folder,'server.crt'),read(vmDir,'gateway.crt'));
+        }
         const signature = crypto.sign(null,raw,privateKey);
         const put = (n,b)=>save(path.join(folder,n),b);
         put('approval.json',raw);
@@ -139,7 +151,7 @@ function localIssue(input,db) {
         put('approver.pub',pub);
         put('client.crt',read(vmDir,host+'.crt'));
         put('ca.crt',read(vmDir,'link-ca.crt'));
-        db.prepare('INSERT INTO grants VALUES(?,?,?,?,?,?)').run(c.id,host,r.run,c.start,c.end,sha(raw));
+        if (t.local) db.prepare('INSERT INTO grants VALUES(?,?,?,?,?,?)').run(c.id,host,r.run,c.start,c.end,sha(raw));
         inventory.identities.push({source:r.source,run:r.run,count:r.count,dataSha256:r.digest,
           approvalFileSha256:sha(raw),clientSpkiSha256:csrs.get(host).pin});
       }
@@ -202,4 +214,4 @@ if (require.main===module) {
     process.exitCode=1;
   }
 }
-module.exports = {temp,mkdir,ledger,localIssue,verifyOutput,dryRun,revoke};
+module.exports = {protect,available,approval,issueBundle,temp,mkdir,ledger,localIssue,verifyOutput,dryRun,revoke};
