@@ -13,7 +13,7 @@
 | 共享及构建 | shared、config、package.json、package-lock.json、LICENSE | 使用固定依赖及受信的运行时。保留 MIT 声明。 |
 | 隔离验证和管理 | staging、tests、tools/staging-*、tools/phase2-release | 管理、签发与测试代码不随生产服务安装。 |
 
-[sources.lock.json](sources.lock.json) 固定统一基线、H3、旧目录版本、VM 测试运行清单和协议。两个 null 分别表示生产 Agent 和 Server 尚未纳入。仅在确定真实远端完整 SHA 后更新。生产版本先用完整提交和清单摘要索引，不提前分配正式标签或改动 upstream 版本号。
+[sources.lock.json](sources.lock.json) 固定统一基线、H3、旧目录版本、VM 测试运行清单和协议。sources 中的 null 表示该来源尚未纳入。生产 Agent 的原始提交已锁定，服务端仍需核对正式分支。仅在确定真实远端完整 SHA 后更新。生产版本先用完整提交和清单摘要索引，不提前分配正式标签或改动 upstream 版本号。
 
 1. 从受信任的 fork 显式获取两条生产分支。固定远端完整 SHA，复核共同祖先、每个新增提交、文件范围、作者和邮箱，检查回退、删除和临时出现的文件。禁止重复应用 ZIP、squash 或重写历史。
 2. 在 integration/phase2 上依次以 --no-ff 合入各自审查过的提交。遇到旧基线须审查与统一版本的差异。不能机械合并协议校验器。核对新增组件是否已列入清单范围。更新锁文件时保留原基线作为追溯点。
@@ -34,6 +34,9 @@ python -I -B tools/phase2-release/release.py gate
 check 检查合并历史、模板、Git 字节和 VM 运行清单。运行客户端与服务端契约、样例一致性、合成 SQLite 迁移、响应长度、监听、CSR 交接及 Windows 模拟回收。manifest 从当前提交的 Git blob 生成按文件名排序的 SHA256、大小、模式和组件归属，记录完整 commit 和 tree。它是版本索引，不能作为可部署的文件白名单。verify 要求逐字节一致，单独经受信渠道核对清单本身的 SHA256。gate 在任一生产来源未锁定时退出非零。即使来源齐备也不会授权部署。
 
 在 Linux 的只读源码快照、私有临时存储及仅回环的网络命名空间运行 H3 check、launcher、站点 preflight、VM controls、remote-plan、authority --laptop 和 recovery、budget、expiry。VM readiness.py 测试需要一次性用户命名空间内的 UID 0 和指定 Node 路径。参考 [VM 运行说明](../../staging/READINESS.md)。未执行真实服务、系统单元、网络或终端验收的项目仍需单独测试。
+
+当前候选的普通用户入口是 bash tools/phase2-release/verify-linux.sh。只在专用只读副本、空白 HOME、无外网的 lo 命名空间执行。临时目录使用独立 ext4 或 XFS，生产 Agent 拒绝 tmpfs。该入口只执行合成测试。新 [生产 Agent](../../apps/host-agent/metadata-only/v1/production/README.md) 的授权范围、输入头、归档、高水位、预览摘要、端点绑定、恢复和只运行一次的 nonce 必须由生产负责人另行审核。生产 grant 不兼容 B1 的 approval.json。测试签发器不签生产授权。
+
 
 ## 配置、升级与回退
 
