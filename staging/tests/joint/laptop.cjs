@@ -52,7 +52,8 @@ async function laptop(t) {
   const target={id:t.c.id,vip,portalIP:ui,portalName:t.c.portalName,peers:[],egress:[],
     nic:'eth0',wg:'wgtest',sources:1,sessions:101};
   if(expiry) {
-    target.start=Date.now()+4000;
+    // Leave time for leaf issuance before the explicit notBefore check on a busy VM.
+    target.start=Date.now()+30000;
     target.end=target.start+85000;
   }
   save(input+'/target.json',JSON.stringify(target));
