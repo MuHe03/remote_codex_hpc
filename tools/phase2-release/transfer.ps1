@@ -4,7 +4,7 @@
 param([Parameter(Mandatory)][string]$Workspace,
       [ValidateSet('vm','site')][string]$Side='vm',
       [ValidateSet('receive','deliver')][string]$Action='receive',
-      [string]$Gcloud='gcloud.cmd',[switch]$Transfer)
+      [string]$Gcloud='gcloud.cmd',[switch]$Transfer,[switch]$InteractiveReceive)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 function Assert-Transfer($Ok) { if (!$Ok) { throw 'HANDOFF_REFUSED' } }
@@ -53,17 +53,20 @@ try {
         $scp=Join-Path $env:SystemRoot 'System32\OpenSSH\scp.exe'
         $opts=@('-o','StrictHostKeyChecking=yes','-o','ForwardAgent=no','-o','ClearAllForwardings=yes','-o','BatchMode=yes')
         Assert-Transfer ($route.alias -cmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$' -and
-            $route.issue -cmatch '^/tmp/synthetic-issue-[a-zA-Z0-9]{6}$')
+            ($route.issue -cmatch '^/tmp/synthetic-issue-[a-zA-Z0-9]{6}$' -or (!$sending -and $route.sitePublic)))
         $identity=@(& $ssh -G @opts $route.alias 2>$null | Where-Object {$_ -match '^(user|hostname|port) '})
         $tag=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($identity -join "|"))))
         Assert-Transfer ($LASTEXITCODE -eq 0 -and $identity.Count -eq 3 -and $tag -ceq $route.profileHash)
-        $folder=$route.issue+$(if ($sending) {'/reply'} else {'/public'})
+        if (!$sending -and $route.sitePublic) {
+            Assert-Transfer ($route.sitePublic -cmatch ('^/work/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/\.codex-relay/phase2d/'+$id+'/public\z'))
+            $folder=$route.sitePublic
+        } else { $folder=$route.issue+$(if ($sending) {'/reply'} else {'/public'}) }
     } else {
         $iap=@('--tunnel-through-iap','--zone=us-west1-b',('--project='+$pins.project),
             ('--ssh-key-file='+$route.identityPath),'--ssh-key-expire-after=30m','--quiet')
         Assert-Transfer ([IO.Path]::IsPathFullyQualified($route.identityPath))
         $folder=if ($sending) { $route.vmInbox } else { $route.vmPublic }
-        Assert-Transfer ($folder -cmatch '^/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)+$' -and $folder.Contains('/'+$id+'/'))
+        Assert-Transfer ($folder -cmatch '^/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)+$' -and ($folder.Contains('/'+$id+'/') -or (!$sending -and $folder -cmatch ('^/home/[a-zA-Z0-9_-]+/public-requests/'+$id+'\z'))))
     }
     if ($sending) {
         $issued=Join-Path $env:LOCALAPPDATA ".relay-synthetic-ledger\b1\$id\issued"
@@ -86,10 +89,42 @@ try {
     }
     # Each destination is an already-created private, empty exchange folder, never a live service directory.
     $cd="set -eu; test ! -L '$folder'; cd -P '$folder'; "+'test "$(stat -c %u .)" = "$(id -u)"; test "$(stat -c %a .)" = 700; '
+    if (!$sending) {
+        $cd=$cd.Replace('test "$(stat -c %a .)" = 700;', 'test "$(pwd -P)" = "'+$folder+'"; case "$(stat -c %a .)" in 700|750|755) ;; *) exit 1 ;; esac;')
+    }
+    if ($InteractiveReceive -or (!$sending -and $Side -eq 'vm')) {
+        Assert-Transfer (!$sending)
+        # Authenticate once at the user's terminal. Check both pins before returning any file.
+        $probe=$cd
+        foreach ($n in $names) {
+            $digest=$expected.files[$n]
+            Assert-Transfer ($digest -cmatch '^[0-9a-f]{64}$' -and !(Test-Path -LiteralPath (Join-Path $local $n)))
+            $probe+="test -f '$n'; test ! -L '$n'; test `$(stat -c %s '$n') -le 32768; echo '$digest  $n' | sha256sum -c --status; "
+        }
+        foreach ($n in $names) { $probe+="base64 -w0 '$n'; echo; " }
+        if ($Side -eq 'vm') {
+            # Pass only base64 to the Windows gcloud launcher, avoiding cmd metacharacters.
+            $encoded=[Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($probe))
+            $lines=@(Get-RemoteStatus "echo $encoded | base64 -d | sh")
+        } else {
+            $interactive=$opts[0..($opts.Count-2)]
+            $lines=@(& $ssh -T @interactive BatchMode=no $route.alias $probe)
+        }
+        Assert-Transfer ($LASTEXITCODE -eq 0 -and $lines.Count -eq $names.Count)
+        for ($i=0;$i -lt $names.Count;$i++) {
+            $data=[Convert]::FromBase64String($lines[$i])
+            Assert-Transfer ($data.Length -gt 0 -and $data.Length -le 32768 -and
+              [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($data)) -ceq $expected.files[$names[$i]])
+            $out=[IO.File]::Open((Join-Path $local $names[$i]),'CreateNew','Write')
+            try { $out.Write($data) } finally { $out.Dispose() }
+        }
+        "PASS $Side public intake"
+        return
+    }
     $check=$cd
     foreach ($n in $names) {
         if ($sending) { $check+="test ! -e '$n'; test ! -L '$n'; " }
-        else { $check+="test -f '$n'; test ! -L '$n'; sha256sum '$n'; " }
+        else { $check+="test -f '$n'; test ! -L '$n'; test `$(stat -c %s '$n') -le 32768; sha256sum '$n'; " }
     }
     $before=@(Get-RemoteStatus ($check+'echo HANDOFF_READY'))
     Assert-Transfer ($before -contains 'HANDOFF_READY')

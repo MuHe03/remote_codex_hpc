@@ -39,8 +39,12 @@ try {
   assert.throws(()=>intake(w),/ENCODING/);
   put(site,'request.json',raw);
   put(w,'pins.json',{id,primary:ip(1),primaryId:'88',vmId:'99',project:'example-lab',network:'sample'});
-  const window={start:now+600000,deadline:now+1800000,until:now+2400000,egress:ip(2),
+  const window={start:now+600000,deadline:now+1800000,until:now+2400000,sourcePolicy:'public-mtls',egress:[],
     nic:'eth0',wg:'wgtest',peers:['10.0.0.2','10.0.0.3'],portalIP:'10.0.0.1'};
+  for(const bad of [{sourcePolicy:null},{sourcePolicy:'allowlist'},{egress:[ip(2)]},{egress:null}]) {
+    put(w,'window.json',{...window,...bad});
+    assert.throws(()=>schedule(w,now),/SOURCE_POLICY/);
+  }
   put(w,'window.json',window);
   const owner=sha('test');
   const prefix='https://www.googleapis.com/compute/v1/projects/example-lab/';
@@ -60,10 +64,12 @@ try {
     id:String(i+1),targetId:String(i+1),owner,selfLink:prefix+url+'/'+id+'-'+k}]));
   const pinned={id,vip:ip(3),deadline:window.deadline};
   put(proof,'journal.json',{...pinned,phase:'attached',config:sha(read(w,'scope.json')),owner,items});
-  put(proof,'verified.json',{...pinned,state:'attached',port:443,primary:ip(1),egress:ip(2),vmId:'99',
+  put(proof,'verified.json',{...pinned,state:'attached',port:443,primary:ip(1),sourcePolicy:window.sourcePolicy,egress:window.egress,vmId:'99',
     checked:now,tier:'STANDARD',addressId:'1',forwardId:'2'});
   build(w,proof,now);
   const t=json(path.join(w,'input'),'target.json');
+  assert.equal(t.sourcePolicy,'public-mtls');
+  assert.deepEqual(t.egress,[]);
   assert.equal(t.end-t.start,600000);
   assert.deepEqual(fs.readdirSync(path.join(w,'input')).sort(),['gateway.csr','portal.csr','public','target.json']);
   console.log('PASS exact intake, independent SPKI, LF, missing alarm, schedule drift, unchanged remote dry-run');
