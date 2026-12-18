@@ -11,11 +11,12 @@ Windows PowerShell 7.5 以上，使用已登录的原生 gcloud 和 Compute v1 A
 | id | lab- 加 12 个随机小写十六进制字符，每次独立生成 |
 | project, vm, vmId, network, tag | 项目 ID、实例名、数字 ID 字符串、网络名、仅该实例使用的标签 |
 | primaryName, primaryId, primary | 生产静态 IP 的名称、数字 ID 字符串和地址，只用于排除与基线对比 |
-| egress | 站点书面批准并实测的单一出口 IPv4，无掩码，不能填网段 |
+| egress | IPv4 数组。allowlist 填 1–8 个独立批准的地址，各自仅放行 /32。dynamic-mtls 必须显式填空数组 |
+| sourcePolicy | 优先 allowlist。仅经评审的动态来源选 dynamic-mtls，仍只允许独立 VIP /32 的 TCP 443 |
 | deadline | UTC Epoch 毫秒，首次创建与附加时均需距现在大于 10 分钟且不超过 1 小时 |
 | review | 下面的独立复核对象，缺任何一项拒绝创建 |
 
-review.id、review.egress 与顶层相同。principalHash 是当前 gcloud 账号去除两端空白后的 UTF-8 SHA256，resource 是 Compute v1 的完整网络 selfLink。checked 为一小时内的 UTC 毫秒时间，until 至少覆盖清理截止。permissions 为 compute.networks.get、compute.networks.use、compute.networks.updatePolicy 数组。必须有资源级 IAM 评估或管理员核实的证据，项目权限通过或接口返回 404 都不充分。siteEvidence、iamEvidence、alarmEvidence 分别为同目录 site.evidence、iam.evidence、alarm.evidence 原始字节的小写 SHA256。内容需由操作员核对，包括现场许可、实际出口、有效权限、独立超时告警和接手人。摘要只能防误换文件，无法证明材料的真实性。
+review.id、review.sourcePolicy、review.egress 与顶层相同。principalHash 是当前 gcloud 账号去除两端空白后的 UTF-8 SHA256，resource 是 Compute v1 的完整网络 selfLink。checked 为一小时内的 UTC 毫秒时间，until 至少覆盖清理截止。permissions 为 compute.networks.get、compute.networks.use、compute.networks.updatePolicy 数组。必须有资源级 IAM 评估或管理员核实的证据，项目权限通过或接口返回 404 都不充分。siteEvidence、iamEvidence、alarmEvidence 分别为同目录 site.evidence、iam.evidence、alarm.evidence 原始字节的小写 SHA256。内容需由操作员核对，包括现场许可、来源策略与适用的出口清单、有效权限、独立超时告警和接手人。摘要只能防误换文件，无法证明材料的真实性。
 
 在独立 PowerShell 终端使用下列只读命令。$cfg 为私有输入绝对路径，$cli 为已审核 gcloud.cmd 绝对路径。不要在自动化流水线中拼接确认输入。
 
@@ -28,7 +29,7 @@ pwsh -NoProfile -File ./b1.ps1 -Action preflight -Config $cfg -Gcloud $cli
 ## 获得单独批准后才可执行的阶段
 
 1. 复核项目及实例权限、生产基线、目标标签唯一性、有效策略、站点出口、配额、区域规则计费和 VM 监听。控制器要求 us-west1、us-west1-b、单主网卡，项目没有其他区域转发规则，目标区没有其他 target instance。任一额外分层策略、优先级不高于 810 的其他入站规则、非生产主内网 /32 的现有 443 匹配都需停止复核。更小的优先级数字先匹配。
-2. provision 只读演练。后续明确授权后才追加 -Apply 并人工核对配置摘要。先注册并核查当前用户的 Windows 清理任务。按顺序保留 STANDARD 区域外部 IPv4，创建仅适用于 VIP /32 的拒绝全部规则 810 和单出口 /32 TCP 443 放行规则 800，再建立指向既有实例的 zonal target instance。此时尚无转发规则。控制器保存生产快照摘要及本次资源的数字 ID、selfLink、创建时间、owner 哈希、操作 UUID 和独立标记。
+2. provision 只读演练。后续明确授权后才追加 -Apply 并人工核对配置摘要。先注册并核查当前用户的 Windows 清理任务。按顺序保留 STANDARD 区域外部 IPv4，创建仅适用于 VIP /32 的拒绝全部规则 810 和按来源策略限定的 TCP 443 放行规则 800，再建立指向既有实例的 zonal target instance。此时尚无转发规则。控制器保存生产快照摘要及本次资源的数字 ID、selfLink、创建时间、owner 哈希、操作 UUID 和独立标记。
 3. VM 端先核对客体防火墙、精确绑定、回程路径前提和紧急停机能力。在受保护目录读取新 VIP，独立核对地址归属。provision -Attach 复核，另行确认后才加 -Apply。控制器在附加前后读取有效规则和基线，显式使用 STANDARD、EXTERNAL、TCP 443 及独立 VIP。若云端无法同时证明两条规则生效，停止并回收，不创建宽泛备选规则。
 4. verify 再次核对资源及有效策略。签发前仅一次加 -Record 写入五分钟有效的本地证明。私有目录为当前用户本地应用数据下 .relay-synthetic-ledger/b1/ID。不要分发目录，尤其是 scope.json、journal.json、verified.json 和 issued。运营人员独立审核 VM 客体路由、nft、非本地绑定禁用、两个隧道对端及回程源地址。另见仓库中的 staging/README.md。
 5. teardown 默认只读。用原始配置和相同账号进行授权回收时追加 -Apply。与预先注册的超时任务共用排他锁。先失效本地证明，再撤转发并验证消失，删除 target，撤放行、拒绝，最后释放此次地址。删除前读取两次核实身份，标记、ID、时间、链接或依赖不匹配立即停手。云端按名称删除没有跨请求原子比较保证，窗口内须保持资源命名空间独占，禁止并发管理。

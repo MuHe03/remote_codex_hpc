@@ -28,7 +28,8 @@ function prepare(input) {
   const t = load(dir,false,snapshot);
   const {c,requests:[r]} = t;
   check(c.sessions===101 && c.sources===1 && c.requests===120 && c.heartbeatSeconds===30 &&
-    c.portalName==='catalog-lab.test' && c.egress.length===1 && r.source.hostId===host &&
+    c.portalName==='catalog-lab.test' && (c.sourcePolicy==='dynamic-mtls'?c.egress.length===0:
+      c.egress.length>=1 && c.egress.length<=(c.sourcePolicy==='allowlist'?8:1)) && r.source.hostId===host &&
     t.endpoint.approval==='synthetic-remote-v1' && t.endpoint.port===443,'INDEX_ONLY');
   check(bytes({run:r.run,source:r.source,count:r.count,binding:r.binding,digest:r.digest})
     .equals(snapshot.request),'REQUEST_ORDER');
@@ -47,7 +48,8 @@ function prepare(input) {
 function evidence(p,proof,now) {
   const {c} = p.t;
   check(proof.id===c.id && proof.vip===c.vip && proof.primary!==c.vip &&
-    require('node:net').isIPv4(proof.primary) && proof.egress===c.egress[0] &&
+    require('node:net').isIPv4(proof.primary) && proof.sourcePolicy===c.sourcePolicy &&
+    same(proof.egress,c.sourcePolicy?c.egress:c.egress[0]) && !c.egress.includes(proof.primary) &&
     proof.port===443 && proof.tier==='STANDARD' && proof.state==='attached' &&
     [proof.addressId,proof.forwardId,proof.vmId].every(n=>typeof n==='string' && /^[1-9]\d*$/.test(n)) &&
     Number.isSafeInteger(proof.checked) && proof.checked<=now && now-proof.checked<300000 &&
@@ -66,7 +68,9 @@ function reviewed(p,dir,now) {
   check(journal.config===sha(scope) && journal.phase==='attached' && journal.id===cfg.id &&
     journal.vip===proof.vip && journal.owner===cfg.review.principalHash &&
     cfg.id===proof.id && cfg.primary===proof.primary && cfg.vmId===proof.vmId &&
-    cfg.egress===proof.egress && cfg.deadline===proof.deadline && journal.deadline===proof.deadline &&
+    same(cfg.egress,proof.egress) && cfg.sourcePolicy===proof.sourcePolicy &&
+    (!cfg.sourcePolicy || (cfg.review.sourcePolicy===cfg.sourcePolicy && same(cfg.review.egress,cfg.egress) &&
+      [cfg.review.siteEvidence,cfg.review.iamEvidence,cfg.review.alarmEvidence].every(x=>typeof x==='string' && /^[0-9a-f]{64}$/.test(x)))) && cfg.deadline===proof.deadline && journal.deadline===proof.deadline &&
     cfg.primaryId!==proof.addressId,'B1_JOURNAL');
   const prefix='https://www.googleapis.com/compute/v1/projects/'+cfg.project+'/';
   const paths={vip:'regions/us-west1/addresses',forward:'regions/us-west1/forwardingRules',
@@ -142,6 +146,9 @@ async function main([input,op='dry-run',output,...rest]) {
   }
   check(process.platform==='win32' && process.stdin.isTTY && process.stdout.isTTY &&
     path.isAbsolute(process.env.AUTHORITY_OPENSSL||'') && fs.realpathSync(home)===home,'WINDOWS_OPERATOR');
+  const lock=require('../phase2-release/sources.lock.json');
+  check(lock.vmReadiness && !lock.productionRuntime &&
+    vmApproval(t.c,bytes(t.c)).codeSha256===lock.stagingManifest,'STAGING_RUNTIME');
   const digest = proof();
   if (op==='approve-once') await confirm(id,digest);
   check(proof()===digest && (op!=='issue'||fs.existsSync(file)),'STALE');

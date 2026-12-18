@@ -55,6 +55,10 @@ def check_lock():
             require(git("rev-parse", "refs/remotes/origin/"+branch).decode().strip() == commit,
                     "fetch and review branch drift")
             require(git("rev-list", commit, "^"+LOCK["baseline"]), "empty production source")
+    staged = LOCK["b1"]
+    git("merge-base", "--is-ancestor", staged["revision"], "HEAD")
+    reference = json.loads(git("show", staged["revision"]+":tools/phase2-release/sources.lock.json"))
+    require(staged["codeSha256"] == reference["stagingManifest"], "separate staging reference")
     git("diff", "--check", LOCK["baseline"], "HEAD")
     template = json.loads((HERE / "production.example.json").read_bytes())
     require(template["templateOnly"] and template["startEnabled"] is False and
@@ -166,6 +170,7 @@ def offline():
                 require(Path(os.environ[k]).is_absolute(), "absolute OpenSSL paths required")
                 env[k] = os.environ[k]
         run("node", str(HERE/"grant.test.cjs"))
+        run("node", str(HERE/"handoff.test.cjs"))
 
 def main():
     parser = argparse.ArgumentParser()

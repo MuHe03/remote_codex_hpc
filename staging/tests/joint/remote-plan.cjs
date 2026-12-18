@@ -51,6 +51,15 @@ function test() {
     assert.equal(prepared.digest,plan.plan);
     const c=prepared.t.c;
     remoteScope(c);
+    for (const policy of [{sourcePolicy:'dynamic-mtls',egress:[]},
+      {sourcePolicy:'allowlist',egress:[ip(2),ip(3)]}]) {
+      fs.writeFileSync(input+'/target.json',JSON.stringify({...target,...policy},null,2)+'\n');
+      const result=invoke(tool,input), candidate=require(tool).prepare(input);
+      assert.equal(result.plan,candidate.digest);
+      assert.notEqual(result.plan,plan.plan);
+      assert.equal(result.operation,null);
+      remoteScope(candidate.t.c);
+    }
     for(const override of [{egress:[]},{egress:[ip(2),ip(3)]},{portalName:'other.test'},
       {end:c.start+179999},{end:c.start+1800001},{requests:121},{sessions:102},{sources:3}])
       assert.throws(()=>remoteScope({...c,...override}));

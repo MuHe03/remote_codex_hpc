@@ -8,9 +8,57 @@ One `lab-index-01` on `node-01` in `lab-synthetic / profile-a`, with `project-a`
 
 Use exactly the same reviewed runtime files at the issuer and VM. The runtime manifest now includes `staging/network.cjs`. Divergent trees must fail the code hash comparison. Keep all private material outside Git. The issuer computes the digest independently with the file list in `staging/ctl.py`. The workstation owns cloud creation, narrowing, deletion, device trust and the independent deadline alarm. VM controls manage only local assets. No extra instance credential is required.
 
+## Source policy handoff and security checklist
+
+Pin the same source policy in the Laptop plan, VPC and host review, issuer
+inputs, cloud evidence and VM campaign. These are target and campaign fields,
+never metadata-v1 request fields.
+
+| Signed sourcePolicy | Signed egress array | Authorized sources on the single staging VIP /32, TCP 443 |
+| --- | --- | --- |
+| `allowlist` | 1–8 distinct reviewed public IPv4 strings | Individual /32s only |
+| `dynamic-mtls` | `[]` | Any IPv4 on the primary NIC with mandatory dedicated mTLS |
+
+The legacy single-address format without sourcePolicy still means allowlist.
+Missing mode with an empty array, placeholder addresses, null, unknown modes
+and mixed settings must fail. No historical address investigation is needed.
+Use the reviewed source mode even in a dry run. Require a matching issuer
+and control tool. A tool that still insists on a single address can only
+prepare the allowlist mode. Never edit an output bundle to convert modes.
+Before issuing, merge the VM branch, regenerate the 15-file runtime digest
+from the exact chosen checkout, and update the Laptop lock and review.
+A production UI change may also change the staging digest. The same public
+CSRs can be used after verifying their original file and SPKI digests.
+
+- Verify a destination-specific effective policy at both layers. Public source
+  scope is permitted only on the temporary VIP /32 TCP 443. Deny other
+  interfaces and services there. Never widen a VM-wide, production NAT or
+  tunnel ingress rule. Require the two exact tunnel peers for Portal and
+  loopback for Relay. Preserve separate test roots and leaf pins.
+- Public reachability permits unauthenticated TCP and TLS work. Risks include
+  SYN backlog pressure, CPU, memory, connection starvation, traffic charges
+  and resource contention with production. Authentication does not prevent
+  denial of service. Check counters, memory pressure and production health
+  privately before, during and after the window. Never collect peer history.
+- Gateway accepts six concurrent sockets, including handshakes. Dynamic mode
+  admits an initial burst of eight connections and refills four per second
+  globally before TLS. There is no per-address map. Handshake, header and
+  request deadlines are 4, 6 and 12 seconds. The listen backlog hint is 32.
+  Keep CPUQuota 15%, MemoryMax 72 MiB, swap zero, 128 descriptors and 32 tasks.
+  TCP work in the kernel can precede these limits. Stop on sustained pressure,
+  impaired release, unavailable production health or unexpected traffic.
+  Revoke, stop and have Laptop withdraw the rule. Monitor expiry separately.
+- A policy change requires fresh issuer evidence, exact campaign hash and
+  VM review. Keep the 120-request authenticated counter and release reserve.
+  A failed authenticated route check consumes its debit. Unauthenticated
+  handshakes cannot spend a source's request budget.
+- The existing production entry remains separate. It has no mandatory
+  caller IP pin. Review its own mTLS, resource and firewall exposure before
+  release. This staging approval never changes production connectivity.
+
 ## Before reserving an address
 
-1. Ensure the test owner can retire the rule, target object and IP even if the VM fails. Obtain site permission and a single approved fixed IPv4 egress address. Confirm regional Standard address and forwarding quotas, effective firewall precedence and no unintended existing ingress. Use the [operator queries](README.md#read-only-and-dry-run-workflow).
+1. Ensure the test owner can retire the rule, target object and IP even if the VM fails. Obtain site permission for direct outbound mTLS. Select and approve one of the source policies below. Confirm regional Standard address and forwarding quotas, effective firewall precedence and no unintended existing ingress. Use the [operator queries](README.md#read-only-and-dry-run-workflow).
 2. Freeze the read-only production baseline. Choose a private evidence path, a fresh `lab-` ID followed by twelve lowercase hex characters, and the reviewed production service names. Never substitute an external IP for a local interface address. The commands below use a Bash array `UNITS` and variables defined in the private operation record. Use root only on a trusted, immutable checkout, with a clean environment and restrictive file creation mask.
 3. Confirm the production Agent listener is exactly on the primary private address and the production web listener is exactly on the tunnel IP. Check their process ownership separately. There must be no other TCP 443 listeners including IPv6 wildcards. Check two distinct WireGuard peers with one /32 each, routes via the tunnel, free staging ports, synchronized clocks, the guest environment and available memory. Review the local packet filter privately. The automated check deliberately omits cloud control-plane state.
 
@@ -47,7 +95,7 @@ Have the workstation reserve a separate regional Standard IPv4. Before attaching
 
 | Match | Required outcome |
 |---|---|
-| Staging VIP /32, TCP 443, primary NIC, exact approved site egress IPs | Allow |
+| Staging VIP /32, TCP 443, primary NIC, sources selected by reviewed policy | Allow to dedicated mTLS listener |
 | Staging VIP /32, TCP 443, all other sources or interfaces | Drop |
 | Tunnel address /32, TCP 8443, tunnel interface, exactly the two approved /32 peers | Allow before the tunnel catch-all drop |
 | Tunnel address /32, TCP 8443, all other ingress | Drop |
@@ -58,13 +106,13 @@ Record exact temporary rule IDs, order, comments and pre-change hashes. Do not f
 
 ## After the address and rule exist
 
-The workstation attaches a regional Standard TCP 443 forwarding rule to a zonal target instance pointing at the original VM's primary vNIC. [Standard-tier rule setup](https://docs.cloud.google.com/network-tiers/docs/set-network-tier) and [protocol forwarding](https://docs.cloud.google.com/load-balancing/docs/protocol-forwarding) describe this topology. Confirm the destination is preserved and the [guest agent](https://docs.cloud.google.com/vpc/docs/multiple-interfaces-concepts) supplies the local host route. Reject an address equal to the primary NAT, a configured interface address, a missing [forwarded-ips entry](https://docs.cloud.google.com/compute/docs/metadata/predefined-metadata-keys), a route on the wrong interface or nonlocal binding. For each allowed egress IPv4 verify a kernel route lookup with the VIP as source and the expected primary device. These checks send no packets to the site. Only an authorized external connection can prove actual TCP source preservation and site policy.
+The workstation attaches a regional Standard TCP 443 forwarding rule to a zonal target instance pointing at the original VM's primary vNIC. [Standard-tier rule setup](https://docs.cloud.google.com/network-tiers/docs/set-network-tier) and [protocol forwarding](https://docs.cloud.google.com/load-balancing/docs/protocol-forwarding) describe this topology. Confirm the destination is preserved and the [guest agent](https://docs.cloud.google.com/vpc/docs/multiple-interfaces-concepts) supplies the local host route. Reject an address equal to the primary NAT, a configured interface address, a missing [forwarded-ips entry](https://docs.cloud.google.com/compute/docs/metadata/predefined-metadata-keys), a route on the wrong interface or nonlocal binding. For an allowlist verify the route back to the reviewed address with the VIP as source. In dynamic mode verify the single main default route via the primary device and its private next hop. For every authenticated and debited request check the actual socket peer route from the VIP on that device before forwarding. Reject any lookup failure, wrong device, wrong source or non-unicast route. No substitute destination is probed. These checks send no packets to the site. Only an authorized external connection can prove actual TCP source preservation and site policy.
 
 The network check expects a complete VM campaign with certificate hashes and expanded time window. Do not pass an unsigned target file or use placeholder fingerprints. Inspect guest metadata, local routes and return paths privately before signing. Recheck automatically once the signed materials are available. No aliases, nonlocal bind, guest changes or firewall edits are performed by these commands.
 
 ### Remote issuance gates
 
-Use the workstation instructions in `tools/staging-authority/remote.md` on the merged version. Require a trusted operator, separate authorization and a fresh cloud verification. Prepare only `target.json`, `gateway.csr`, `portal.csr`, `public/client.csr` and `public/request.json`. Preserve all bytes and LF endings. Use one egress IP and the name `catalog-lab.test` resolved solely over the tunnel on both clients. Keep Link and UI roots separate. Arrange temporary trust removal. Confirm site permission, owner, keys and effective policy independently.
+Use the workstation instructions in `tools/staging-authority/remote.md` on the merged version. Require a trusted operator, separate authorization and a fresh cloud verification. Prepare only `target.json`, `gateway.csr`, `portal.csr`, `public/client.csr` and `public/request.json`. Preserve all bytes and LF endings. Use the selected source policy and the name `catalog-lab.test` resolved solely over the tunnel on both clients. Keep Link and UI roots separate. Arrange temporary trust removal. Confirm site permission, owner, keys and effective policy independently.
 
 - The proposed start and end describe the Sender. Default 600 seconds, permitted range 120 to 1740 seconds. VM opens 30 seconds earlier and closes 30 seconds later, 660 seconds by default. The cloud cleanup deadline is at least 120 seconds past VM end and at most one hour away when verified.
 - The Windows tool requires proof less than five minutes old, an interactive one-use approval consumed within 90 seconds, and at least three minutes before VM start at issuance. Plan ten minutes of transfer lead. A null operation in dry-run blocks signing. Refreshing evidence invalidates a pending approval. Do not retry a consumed operation.
@@ -78,7 +126,7 @@ python3 -I -B staging/readiness.py import --id "$ID" --expected-config "$CONFIG_
 python3 -I -B staging/readiness.py review --id "$ID" --apply
 ```
 
-Review `$PREP/review.json` locally against independently approved values. It pins the exact NIC, VIP, egress addresses, two peers, private name, fingerprints via config digest, code digest, clock window and current filter digest. The VM owner alone changes `siteApproved`, `firewallReviewed` and `authorized` to true after checking site authorization, VPC and local policy and the explicit window. Preserve private ownership and mode. Any other change refuses approval. The approver checks a temporary copy before promoting it. A failed check leaves the inactive import untouched. Recheck the remaining window before continuing.
+Review `$PREP/review.json` locally against independently approved values. It pins the exact NIC, VIP, source policy and exact egress array, two peers, private name, fingerprints via config digest, code digest, clock window and current filter digest. The VM owner alone changes `siteApproved`, `firewallReviewed` and `authorized` to true after checking site authorization, VPC and local policy and the explicit window. Preserve private ownership and mode. Any other change refuses approval. The approver checks a temporary copy before promoting it. A failed check leaves the inactive import untouched. Recheck the remaining window before continuing.
 
 ## Start, observe and abort
 

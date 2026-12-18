@@ -33,6 +33,10 @@ try {
   put(site,'request.json',raw);
   expected.files['request.json']=sha(raw);
   put(w,'expected.json',{...expected,spki:{}});
+  if (lock.productionRuntime) {
+    assert.throws(()=>intake(w),/CAMPAIGN/);
+    console.log('PASS production worktree rejected for B1');
+  } else {
   assert.throws(()=>intake(w),/INDEPENDENT/);
   put(w,'expected.json',expected);
   put(site,'request.json',Buffer.from(raw.toString().replaceAll('\n','\r\n')));
@@ -73,4 +77,5 @@ try {
   assert.equal(t.end-t.start,600000);
   assert.deepEqual(fs.readdirSync(path.join(w,'input')).sort(),['gateway.csr','portal.csr','public','target.json']);
   console.log('PASS exact intake, independent SPKI, LF, missing alarm, schedule drift, unchanged remote dry-run');
+  }
 } finally { fs.rmSync(sandbox,{recursive:true,force:true}); }

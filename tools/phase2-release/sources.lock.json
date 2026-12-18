@@ -12,5 +12,8 @@
   "wireVersion": "metadata-v1",
   "installationApproved": false,
   "baselineStagingManifest": "ce043e5c733a995083dbd4f96c504fdc78e6a8c02162ad3a4481ce8a74334dde",
-  "productionRuntime": "4f646e7905f935d8d378958999e5c04be6f5838e0169657a3568d71495b20c68"
+  "productionRuntime": "4f646e7905f935d8d378958999e5c04be6f5838e0169657a3568d71495b20c68",
+  "b1": {
+    "codeSha256": "430163303b0739c09357eb2def60b1e8a19247063e9138dc4a9ffee2e01177e1"
+  }
 }

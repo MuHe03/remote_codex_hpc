@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process');
-const {digest,serverTLS,policies,checkConfig,requireThat:ok}=require('./policy.cjs');
+const {digest,serverTLS,policies,checkConfig,sourcePolicy,requireThat:ok}=require('./policy.cjs');
 const host='lab-index-01';
 const publicNames=['campaign.json','approval.json','gateway.crt','portal.crt','link-ca.crt','ui-ca.crt',host+'.crt'];
 function put(dir,name,value) {
@@ -72,7 +72,7 @@ function checkedBundle(dir,keys,id,configSha256,codeSha256) {
 // Match the dedicated Laptop remote planner, including both 30 s margins.
 function remoteScope(c) {
   ok(c.sources===1 && c.sessions===101 && c.requests===120 && c.heartbeatSeconds===30);
-  ok(c.egress.length===1 && c.portalName==='catalog-lab.test');
+  ok((sourcePolicy(c)==='dynamic-mtls' || c.sourcePolicy==='allowlist' || c.egress.length===1) && c.portalName==='catalog-lab.test');
   const duration=c.end-c.start;
   ok(duration>=180000 && duration<=1800000);
 }

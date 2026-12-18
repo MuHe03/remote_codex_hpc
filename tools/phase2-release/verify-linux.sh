@@ -24,5 +24,6 @@ bash "$v/synthetic/preflight/verify.sh"
 node tests/phase2c/fixture-parity.cjs
 node staging/tests/network.cjs
 node staging/tests/joint/remote-plan.cjs
+node staging/tests/joint/dynamic.cjs
 node staging/tests/joint/authority.cjs --laptop
 echo 'PASS offline integration. Site operations and deployment remain on hold.'

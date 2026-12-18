@@ -83,12 +83,21 @@ def test(tmp):
     assert a["codeSha256"] == ctl.fingerprint(ctl.bundle(ctl.SRC))
     assert time.time()*1000 < c["end"]
     # Pure review matching tests. This is never written as an approval.
+    denied(r.review, c, a, "filters")
+    c = dict(c, sourcePolicy="dynamic-mtls")
     draft = r.review(c, a, "filters")
     denied(r.decide, c, a, "filters", draft)
     explicit = dict(draft, **{name: True for name in r.FLAGS})
     denied(r.decide, c, a, "drift", explicit)
     denied(r.decide, c, a, "filters", dict(explicit, egress=["127.0.0.2"]))
+    denied(r.decide, c, a, "filters", dict(explicit, sourcePolicy="allowlist"))
+    denied(r.review, dict(c, sourcePolicy="unknown"), a, "filters")
+    denied(r.review, dict(c, egress=["127.0.0.2"]), a, "filters")
     assert r.decide(c, a, "filters", explicit)["authorized"]
+    fixed = dict(c, sourcePolicy="allowlist", egress=["127.0.0.2"])
+    locked = dict(r.review(fixed, a, "filters"), **{name: True for name in r.FLAGS})
+    assert r.decide(fixed, a, "filters", locked)["authorized"]
+    denied(r.decide, fixed, a, "filters", explicit)
     denied(r.operate, "approve", cid)
     with patch.object(ctl, "service", return_value="not-found"):
         r.operate("discard", cid)
