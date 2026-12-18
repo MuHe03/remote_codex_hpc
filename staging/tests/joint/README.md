@@ -83,6 +83,7 @@ Use the isolated non-root environment in Reproduction with a single combined che
 export RELAY_SYNC_APPROVED=false
 unset SENDER_ROOT
 node staging/tests/network.cjs
+node staging/tests/joint/dynamic.cjs
 python3 -B staging/tests/controls.py
 node tests/metadata-response.test.cjs
 bash apps/host-agent/metadata-only/v1/synthetic/preflight/verify.sh
@@ -93,6 +94,14 @@ node staging/tests/joint/authority.cjs --laptop expiry
 ```
 
 The primary path starts with the actual synthetic prepare CLI, preflight CSR CLI, VM leaf key generator and the original public request. The Laptop `issue-local` and `verify-local` commands handle all three CSRs. They generate both roots, the Ed25519 grant, campaign, inactive VM approval and a disposable local ledger. The test compares the independent VM runtime digest, pins and keys, validates the unchanged files with Miyabi preflight and checks idempotent installation. It adds a public Gateway certificate copy for offline SPKI verification. There is no reference issuer fallback.
+
+The dynamic test uses the same real local issuer and Sender with an in-memory
+VM source policy. It uses real loopback TCP and TLS, no remote authorization,
+and models only unicast routing in a process-local test double. It keeps
+the actual peer and VIP from the socket, verifies the route lookup arguments
+and injects a wrong device. A bounded silent-client and missing-certificate
+test reports aggregate process RSS and CPU including test drivers. This
+does not establish Internet availability or a standalone Gateway RSS limit.
 
 The local issuer requires empty ACLs. Only in the isolated server factories, the fixture supplies loopback peers and egress in memory. The on-disk files are immutable inputs. Both the VM importer and public Sender CLI must reject this local grant. A separate root test, `python3 -I -B staging/tests/readiness.py`, requires a disposable private network containing only loopback, PrivateTmp and a read-only checkout. It redirects registry, install and state paths to private temporary storage. It checks refusal of unsafe or selftest material, independent review, default dry runs and scoped discard. Service absence for discard is simulated there. Use the separate unit probe for real process lifecycle evidence.
 
