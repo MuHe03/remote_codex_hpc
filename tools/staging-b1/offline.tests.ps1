@@ -154,6 +154,33 @@ try {
         $cfg.review[$category+'Evidence']=Get-B1Hash $category
     }
     Assert-B1Evidence
+    $cfg.sourcePolicy='public-mtls'
+    $cfg.egress=@()
+    Test-Rejection { Assert-B1Evidence } 'REVIEW_REQUIRED'
+    $cfg.review.sourcePolicy='public-mtls'
+    $cfg.review.egress=@()
+    Assert-B1Evidence
+    $state=@{id=$cfg.id;owner=$owner;marker='mock';baseline=$baseline;items=@{}}
+    Install-B1Objects
+    $a=$objects[(Get-B1Path allow)]
+    Assert-B1 ($a.sourceRanges[0] -ceq '0.0.0.0/0' -and $a.destinationRanges[0] -ceq ($state.vip+'/32') -and
+        $a.allowed[0].ports[0] -ceq '443') 'VIP_ONLY'
+    $a.destinationRanges=@('0.0.0.0/0')
+    Test-Rejection { Connect-B1Forward } 'FILTER'
+    $a.destinationRanges=@($state.vip+'/32')
+    Connect-B1Forward
+    $proof=Get-B1Proof
+    Assert-B1 ($proof.sourcePolicy -ceq 'public-mtls' -and $proof.egress.Count -eq 0) 'PROOF'
+    Remove-B1Objects
+    $cfg.egress=@($old)
+    Test-Rejection { Get-B1Sources } 'MIXED_POLICY'
+    $cfg.sourcePolicy='allowlist'
+    $cfg.egress=@()
+    Test-Rejection { Get-B1Sources } 'EGRESS_REQUIRED'
+    $cfg.egress=@($old,$publicTest)
+    Assert-B1 (@(Get-B1Sources).Count -eq 2) 'ALLOWLIST'
+    $cfg.sourcePolicy='public-mtls'
+    $cfg.egress=@()
     $cfg.review.iamEvidence=Get-B1Hash 'altered'
     Test-Rejection { Assert-B1Evidence } 'EVIDENCE'
     'PASS separate evidence digests and VPC scope'

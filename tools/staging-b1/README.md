@@ -11,11 +11,12 @@ Windows PowerShell 7.5 以上，使用已登录的原生 gcloud 和 Compute v1 A
 | id | lab- 加 12 个随机小写十六进制字符，每次独立生成 |
 | project, vm, vmId, network, tag | 项目 ID、实例名、数字 ID 字符串、网络名、仅该实例使用的标签 |
 | primaryName, primaryId, primary | 生产静态 IP 的名称、数字 ID 字符串和地址，只用于排除与基线对比 |
-| egress | 站点书面批准并实测的单一出口 IPv4，无掩码，不能填网段 |
+| egress | IPv4 数组。allowlist 填 1–8 个独立批准的地址，各自仅放行 /32。public-mtls 必须显式填空数组 |
+| sourcePolicy | 优先 allowlist。仅经评审的动态来源选 public-mtls，仍只允许独立 VIP /32 的 TCP 443 |
 | deadline | UTC Epoch 毫秒，首次创建与附加时均需距现在大于 10 分钟且不超过 1 小时 |
 | review | 下面的独立复核对象，缺任何一项拒绝创建 |
 
-review.id、review.egress 与顶层相同。principalHash 是当前 gcloud 账号去除两端空白后的 UTF-8 SHA256，resource 是 Compute v1 的完整网络 selfLink。checked 为一小时内的 UTC 毫秒时间，until 至少覆盖清理截止。permissions 为 compute.networks.get、compute.networks.use、compute.networks.updatePolicy 数组。必须有资源级 IAM 评估或管理员核实的证据，项目权限通过或接口返回 404 都不充分。siteEvidence、iamEvidence、alarmEvidence 分别为同目录 site.evidence、iam.evidence、alarm.evidence 原始字节的小写 SHA256。内容需由操作员核对，包括现场许可、实际出口、有效权限、独立超时告警和接手人。摘要只能防误换文件，无法证明材料的真实性。
+review.id、review.sourcePolicy、review.egress 与顶层相同。principalHash 是当前 gcloud 账号去除两端空白后的 UTF-8 SHA256，resource 是 Compute v1 的完整网络 selfLink。checked 为一小时内的 UTC 毫秒时间，until 至少覆盖清理截止。permissions 为 compute.networks.get、compute.networks.use、compute.networks.updatePolicy 数组。必须有资源级 IAM 评估或管理员核实的证据，项目权限通过或接口返回 404 都不充分。siteEvidence、iamEvidence、alarmEvidence 分别为同目录 site.evidence、iam.evidence、alarm.evidence 原始字节的小写 SHA256。内容需由操作员核对，包括现场许可、来源策略与适用的出口清单、有效权限、独立超时告警和接手人。摘要只能防误换文件，无法证明材料的真实性。
 
 在独立 PowerShell 终端使用下列只读命令。$cfg 为私有输入绝对路径，$cli 为已审核 gcloud.cmd 绝对路径。不要在自动化流水线中拼接确认输入。
 
