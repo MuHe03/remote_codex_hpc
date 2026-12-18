@@ -116,6 +116,9 @@ const { SkillAutomationService } = require('./skill-automation-service');
 const { SkillDeploymentService } = require('./skill-deployment-service');
 const { SkillRegistryService } = require('./skill-registry-service');
 
+// Only the production entry supplies an active, fully checked policy.
+const production = require.main?.filename === path.resolve(__dirname,'../../production/entry.cjs')
+  ? require('../../production/entry.cjs').active : null;
 const PORT = Number(process.env.PORT || 8787);
 const RELAY_INSTANCE_ID = crypto.randomUUID();
 const SESSION_EVENT_RING_SIZE = Math.max(
@@ -3056,6 +3059,7 @@ function getAuthTokenFromRequest(req, url) {
   if (headerToken) {
     return headerToken;
   }
+  if (production) return '';
   const queryToken = String(url.searchParams.get('authToken') || '').trim();
   if (queryToken) {
     return queryToken;
@@ -3114,10 +3118,10 @@ function relayAuthConfig(req, url = null) {
     authenticated: status.authenticated,
     hasAccount: Boolean(relayAuthAccount?.username),
     setupRequired: Boolean(status.required && !relayAuthAccount?.username),
-    username: relayAuthAccount?.username || '',
-    tokenHint: relayAuthHint(),
-    tokenFile: RELAY_AUTH_TOKEN ? RELAY_AUTH_TOKEN_PATH : null,
-    accountFile: RELAY_AUTH_TOKEN ? RELAY_AUTH_ACCOUNT_PATH : null,
+    username: production && !status.authenticated ? '' : relayAuthAccount?.username || '',
+    tokenHint: production ? '' : relayAuthHint(),
+    tokenFile: !production && RELAY_AUTH_TOKEN ? RELAY_AUTH_TOKEN_PATH : null,
+    accountFile: !production && RELAY_AUTH_TOKEN ? RELAY_AUTH_ACCOUNT_PATH : null,
   };
 }
 
@@ -15278,12 +15282,16 @@ function upsertSession(hostId, patch, options = {}) {
     const raw = options.libraryDiscovery;
     if (options.skipLibrary || isInternalApprovalReviewSession(raw || next) || isSubagentSession(raw || next)) return;
     const row = raw && raw.sessionId !== next.sessionId ? raw : next;
-    lib.observe(hostId, row, raw || options.libraryState);
+    const source = raw || options.libraryState;
+    lib.observe(hostId, row, production && source
+      ? {threadEvidence:source.threadEvidence, nativeThreadId:source.nativeThreadId}
+      : source);
   });
   return next;
 }
 
 function enqueueCommand(hostId, command, options = {}) {
+  if (production) throw Object.assign(new Error('Observe only'),{statusCode:403});
   if (metadataHttp.reserved.has(hostId)) {
     throw Object.assign(new Error('Unavailable for this host'),{statusCode:403});
   }
@@ -18549,6 +18557,11 @@ async function libraryRequest(req,res) {
   res.setHeader('Cache-Control','private, no-store');
   try {
     if (!portalLibrary || libraryUnavailable) throw new Error();
+    if (production) {
+      for (const [origin,host] of production.origins) {
+        if (!production.allowed(host)) portalLibrary.metadata.live.delete(origin);
+      }
+    }
     if (req.method === 'GET') {
       const payload = JSON.stringify(portalLibrary.pages.request(parseUrl(req).searchParams,req.headers['x-library-snapshot']));
       res.writeHead(200, {'Content-Type':'application/json; charset=utf-8'});
@@ -18557,6 +18570,7 @@ async function libraryRequest(req,res) {
     if (req.method !== 'POST') return sendJson(res,405,{error:'Method not allowed'});
     if (req.headers['x-portal-library'] !== '1' ||
         !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '') ||
+        (production && req.headers.origin !== production.origin) ||
         (req.headers.origin && !(process.env.RELAY_PORTAL_ORIGIN?.startsWith('https://') &&
           req.headers.origin === process.env.RELAY_PORTAL_ORIGIN) &&
          !(req.headers.host === '127.0.0.1:'+PORT && req.headers.origin === 'http://127.0.0.1:'+PORT))) {
@@ -18572,10 +18586,39 @@ async function libraryRequest(req,res) {
 }
 
 async function handleRequest(req, res) {
+  if (production && !production.open() && !(req.method==='GET' && req.url==='/health')) {
+    return sendJson(res,503,{ok:false});
+  }
   if (metadataHttp.matches(req)) {
+    if (production) {
+      const pin=req.headers['x-metadata-pin'];
+      // Recheck after body parsing, immediately before the synchronous SQLite transaction.
+      const lib=libraryUnavailable || !portalLibrary ? null : {metadata:{ingest(action,body,policy) {
+        if (!production.permits(pin)) throw new Error('Unavailable');
+        const result=portalLibrary.metadata.ingest(action,body,policy);
+        if (action==='register') {
+          const origin=portalLibrary.stmt('SELECT origin FROM meta_stream WHERE hostId=?').get(policy.hostId);
+          production.origins.set(origin.origin,policy.hostId);
+        }
+        return result;
+      }}};
+      return metadataHttp.handle(req,res,production.permits(pin)?production.proof:null,lib);
+    }
     return metadataHttp.handle(req,res,RELAY_AUTH_TOKEN,libraryUnavailable ? null : portalLibrary);
   }
   const url = parseUrl(req);
+  if (production && url.pathname.startsWith('/api/agent/')) {
+    // The browser cookie cannot authenticate legacy Agent calls.
+    if (req.socket.remoteAddress!=='127.0.0.1' ||
+        !constantTimeEqual(String(req.headers.authorization || ''),'Bearer '+RELAY_AUTH_TOKEN)) {
+      return sendJson(res,403,{ok:false,code:'DENIED'});
+    }
+  }
+  if (production && !['GET','HEAD'].includes(req.method) &&
+      !url.pathname.startsWith('/api/agent/') && url.pathname!=='/api/library' &&
+      !['/api/auth/login','/api/auth/logout','/api/auth/change-password'].includes(url.pathname)) {
+    return sendJson(res,403,{ok:false,code:'DENIED'});
+  }
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -18742,7 +18785,11 @@ async function handleRequest(req, res) {
       sentinelError: null,
       error: null,
     };
-    const ok = relayReady && persistence.status !== 'failed';
+    const ok = relayReady && persistence.status !== 'failed' &&
+      (!production || (Boolean(RELAY_AUTH_TOKEN && relayAuthAccount?.username && portalLibrary) &&
+        !libraryUnavailable && persistence.writable === true));
+    if (production) return sendJson(res,ok?200:503,{ok,ready:relayReady,authRequired:true,
+      catalogReady:!!portalLibrary && !libraryUnavailable,open:production.open()});
     sendJson(res, ok ? 200 : 503, {
       ok,
       ready: relayReady,
@@ -20908,7 +20955,7 @@ async function handleRequest(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/agent/register') {
     const body = await readBody(req);
-    if (metadataHttp.denyLegacy(body)) return sendJson(res,403,{ok:false,code:'DENIED'});
+    if (metadataHttp.denyLegacy(body) || (production && !production.legacy(body.hostId))) return sendJson(res,403,{ok:false,code:'DENIED'});
     if (!body.hostId) {
       sendJson(res, 400, { error: 'hostId is required' });
       return;
@@ -20998,7 +21045,7 @@ async function handleRequest(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/agent/heartbeat') {
     const body = await readBody(req);
-    if (metadataHttp.denyLegacy(body)) return sendJson(res,403,{ok:false,code:'DENIED'});
+    if (metadataHttp.denyLegacy(body) || (production && !production.legacy(body.hostId))) return sendJson(res,403,{ok:false,code:'DENIED'});
     if (state.dismissedHosts.has(body.hostId)) {
       sendJson(res, 200, {
         ok: true,
@@ -21098,7 +21145,7 @@ async function handleRequest(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/agent/release') {
     const body = await readBody(req);
-    if (metadataHttp.denyLegacy(body)) return sendJson(res,403,{ok:false,code:'DENIED'});
+    if (metadataHttp.denyLegacy(body) || (production && !production.legacy(body.hostId))) return sendJson(res,403,{ok:false,code:'DENIED'});
     const hostId = String(body.hostId || '').trim();
     if (!hostId) {
       sendJson(res, 400, { error: 'hostId is required' });
@@ -21148,6 +21195,7 @@ async function handleRequest(req, res) {
       sendJson(res, 400, { error: 'hostId is required' });
       return;
     }
+    if (production && !production.legacy(hostId)) return sendJson(res,403,{ok:false,code:'DENIED'});
     const pollAuthorization = authorizeAgentCommandPoll(hostId, req);
     if (!pollAuthorization.ok) {
       sendJson(res, 409, {
@@ -21201,7 +21249,7 @@ async function handleRequest(req, res) {
       requestedLane
     );
     const acked = ackCommands(hostId, requestedAck, requestedLane, deliveryIdentity);
-    const commands = getCommands(hostId, after, requestedLane);
+    const commands = production ? [] : getCommands(hostId, after, requestedLane);
     recordHostCommandDelivery(
       hostId,
       pollCredentials.agentInstanceId,
@@ -22701,7 +22749,8 @@ async function handleRequest(req, res) {
   if (req.method === 'POST' && url.pathname === '/api/agent/events') {
     const body = await readBody(req, MAX_AGENT_EVENT_BODY_BYTES);
     const events = Array.isArray(body.events) ? body.events : body.event ? [body.event] : [];
-    if (metadataHttp.denyLegacy(body) || events.some(metadataHttp.denyLegacy)) {
+    if (metadataHttp.denyLegacy(body) || events.some(metadataHttp.denyLegacy) ||
+        (production && events.some(event=>!production.legacy(event?.hostId)))) {
       return sendJson(res,403,{ok:false,code:'DENIED'});
     }
     const batchScope = validateAgentEventBatchScope(events);
@@ -25692,18 +25741,23 @@ async function startRelay() {
     hydrateSessionMetadataCacheFromStore();
     try {
       const {PortalLibrary} = require('./portal-library');
-      portalLibrary = new PortalLibrary(RELAY_STATE_ROOT, hostId => {
+      portalLibrary = new PortalLibrary(production?.catalog || RELAY_STATE_ROOT, hostId => {
+        if (production && !production.legacy(hostId)) return null;
         const lease = state.hostAgentLeases.current(hostId);
         return hostOnline(state.hosts.get(hostId)) && lease && !state.hostAgentLeases.isExpired(lease)
           ? lease.agentInstanceId : null;
       });
-    } catch { libraryUnavailable = true; console.error('[library] could not open metadata'); }
+    } catch {
+      if (production) throw new Error('Catalogue unavailable');
+      libraryUnavailable = true;
+      console.error('[library] could not open metadata');
+    }
     // Re-issue any exact parent-run cleanup intents that survived a Relay
     // restart. Host registration may not have happened yet, so this is also
     // repeated from the registration/discovery paths below.
-    await reconcileRunnerRetirementsAfterRestart();
-    await reconcileStopRequestsAfterRestart();
-    await reconcilePendingSessionRunsAfterRestart();
+    if (!production) await reconcileRunnerRetirementsAfterRestart();
+    if (!production) await reconcileStopRequestsAfterRestart();
+    if (!production) await reconcilePendingSessionRunsAfterRestart();
     state.modelCatalog = new ModelCatalogService({
       store: state.sessionRecordStore,
       fetchLivePage: requestLiveModelPage,
@@ -25733,7 +25787,7 @@ async function startRelay() {
       localAgentWatchdogTimer.unref?.();
     }
     relayReady = true;
-    state.skillAutomation.start();
+    if (!production) state.skillAutomation.start();
     if (sessionLogsNeedsNormalization) {
       scheduleSessionLogsSave(0);
     }
