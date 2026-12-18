@@ -55,7 +55,7 @@ function test() {
   assert.equal(preview.approval,'synthetic-remote-v1');
   const proof={id,vip:ip(1),primary:ip(3),egress:ip(2),port:443,tier:'STANDARD',state:'attached',
     addressId:'1',forwardId:'2',vmId:'3',checked:now,deadline:now+2400000};
-  for (const policy of [{sourcePolicy:'public-mtls',egress:[]},{sourcePolicy:'allowlist',egress:[ip(2),ip(4)]}]) {
+  for (const policy of [{sourcePolicy:'dynamic-mtls',egress:[]},{sourcePolicy:'allowlist',egress:[ip(2),ip(4)]}]) {
     cfg(policy);
     const alt=prepare(root);
     assert.notEqual(alt.digest,p.digest);
@@ -63,7 +63,7 @@ function test() {
     assert.throws(()=>evidence(alt,{...proof,...policy,sourcePolicy:'invalid'},now),/PROOF/);
     evidence(alt,{...proof,...policy},now);
   }
-  for (const bad of [{sourcePolicy:'public-mtls'},{sourcePolicy:'allowlist',egress:[]},{sourcePolicy:null}]) {
+  for (const bad of [{sourcePolicy:'dynamic-mtls'},{sourcePolicy:'allowlist',egress:[]},{sourcePolicy:null}]) {
     cfg(bad); assert.throws(()=>prepare(root));
   }
   cfg({});

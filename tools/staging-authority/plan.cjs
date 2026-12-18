@@ -59,8 +59,8 @@ function load(dir,local,snapshot) {
   }
   if (c.end === undefined) c.end = c.start === null ? null : c.start+600000;
   if (!local && Object.hasOwn(c,'sourcePolicy')) {
-    check(['allowlist','public-mtls'].includes(c.sourcePolicy) && Array.isArray(c.egress) &&
-      (c.sourcePolicy==='public-mtls')===(c.egress.length===0),'SOURCE_POLICY');
+    check(['allowlist','dynamic-mtls'].includes(c.sourcePolicy) && Array.isArray(c.egress) &&
+      (c.sourcePolicy==='dynamic-mtls')===(c.egress.length===0),'SOURCE_POLICY');
   }
   exact(c,[...(!local && Object.hasOwn(c,'sourcePolicy')?['sourcePolicy']:[]),'id','vip','egress','nic','wg','portalName','portalIP','peers','sources','sessions','start','end']);
   check(typeof c.id==='string' && /^lab-[a-f0-9]{12}$/.test(c.id) &&
