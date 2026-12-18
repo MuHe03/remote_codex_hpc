@@ -11,7 +11,7 @@ const {target} = require('../../apps/host-agent/metadata-only/v1/synthetic/appro
 const lock = require('./sources.lock.json');
 const host = hosts[0];
 const names = ['gateway.csr','portal.csr','client.csr','request.json'];
-function intake(w) {
+function intake(w,observe=false) {
   const campaign = json(w,'campaign-plan.json');
   const {id} = campaign;
   check(/^lab-[a-f0-9]{12}$/.test(id) && campaign.integration===lock.baseline &&
@@ -36,24 +36,30 @@ function intake(w) {
     check(v.curve==='prime256v1' && v.cn==='CN='+(n===host?host:'lab-'+n),'CSR_PROFILE');
     manifest.spki[n]=v.pin;
   }
-  check(same(manifest,json(w,'expected.json')),'INDEPENDENT_DIGESTS');
+  const expected=json(w,'expected.json');
+  check(id===expected.id && same(manifest.files,expected.files),'FILE_DIGESTS');
+  if (!observe) check(same(manifest,expected),'INDEPENDENT_DIGESTS');
   return {id,files,manifest};
 }
 function schedule(w,now) {
   const {id}=intake(w);
   const pins=json(w,'pins.json'), schedule=json(w,'window.json'), iam=json(w,'iam.evidence');
   const {egress,start,until,deadline}=schedule;
-  target({host:egress,ip:egress,port:443,approval:'synthetic-remote-v1'});
+  const {sourcePolicy}=schedule;
+  check(['allowlist','public-mtls'].includes(sourcePolicy) && Array.isArray(egress) &&
+    egress.length<=8 && (sourcePolicy==='public-mtls')===(egress.length===0) &&
+    new Set(egress).size===egress.length,'SOURCE_POLICY');
+  for (const ip of egress) target({host:ip,ip,port:443,approval:'synthetic-remote-v1'});
   check(id===pins.id && id===iam.id && iam.checked<=now && iam.checked>=now-3600000 &&
     iam.resource==='https://www.googleapis.com/compute/v1/projects/'+pins.project+'/global/networks/'+pins.network &&
-    iam.denyInventory!=='manual-review' && egress!==pins.primary,'REVIEW');
+    iam.denyInventory!=='manual-review' && !egress.includes(pins.primary),'REVIEW');
   check([start,until,deadline].every(Number.isSafeInteger) && start>=now+210000 &&
     deadline>=start+750000 && deadline>now+600000 && deadline<=now+3600000 && until>=deadline,'WINDOW');
   // The operator supplies independent site, IAM and fallback alarm records. No approval is inferred.
-  const review={id,egress,checked:iam.checked,until,principalHash:iam.principalHash,
+  const review={id,sourcePolicy,egress,checked:iam.checked,until,principalHash:iam.principalHash,
     resource:iam.resource,permissions:iam.permissions};
   for (const k of ['iam','site','alarm']) review[k+'Evidence']=sha(read(w,k+'.evidence'));
-  const cfg=bytes({...pins,egress,deadline,review});
+  const cfg=bytes({...pins,sourcePolicy,egress,deadline,review});
   save(path.join(w,'scope.json'),cfg);
   save(path.join(w,'schedule.lock'),bytes({scope:sha(cfg),window:sha(read(w,'window.json')),
     expected:sha(read(w,'expected.json'))}));
@@ -66,7 +72,7 @@ function build(w,proofDir,now) {
   for (const k of ['iam','site','alarm']) check(sha(read(w,k+'.evidence'))===cfg.review[k+'Evidence'],'EVIDENCE');
   const vip=json(proofDir,'verified.json').vip;
   const t={id,vip,nic:s.nic,wg:s.wg,portalIP:s.portalIP,portalName:'catalog-lab.test',
-    egress:[s.egress],peers:s.peers,sources:1,sessions:101,start:s.start,end:s.start+600000};
+    sourcePolicy:s.sourcePolicy,egress:s.egress,peers:s.peers,sources:1,sessions:101,start:s.start,end:s.start+600000};
   const dir=path.join(w,'input');
   fs.mkdirSync(dir,{mode:0o700});
   fs.mkdirSync(path.join(dir,'public'),{mode:0o700});
@@ -78,8 +84,16 @@ function build(w,proofDir,now) {
 }
 function cli([w,action='check',...rest]) {
   process.umask(0o077);
-  check(!rest.length && ['check','scope','input'].includes(action),'USAGE');
+  check(!rest.length && ['check','inspect','scope','input'].includes(action),'USAGE');
   w=fs.realpathSync(w);
+  if (action==='inspect') {
+    const raw=bytes(intake(w,true).manifest);
+    const out=path.join(w,'observed.json');
+    if (fs.existsSync(out)) check(read(w,'observed.json').equals(raw),'OBSERVATION_DRIFT');
+    else save(out,raw);
+    console.log('PASS pinned files, CSR profiles and synthetic digest. Independent SPKI review still required.');
+    return;
+  }
   const {id}=intake(w);
   if (action==='scope') schedule(w,Date.now());
   if (action==='input') {
