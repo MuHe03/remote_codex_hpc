@@ -56,6 +56,8 @@ def check_lock():
                     "fetch and review branch drift")
             require(git("rev-list", commit, "^"+LOCK["baseline"]), "empty production source")
     staged = LOCK["b1"]
+    require(set(staged) == {"revision", "codeSha256"} and re.fullmatch("[a-f0-9]{40}", staged["revision"]),
+            "missing B1 revision")
     git("merge-base", "--is-ancestor", staged["revision"], "HEAD")
     reference = json.loads(git("show", staged["revision"]+":tools/phase2-release/sources.lock.json"))
     require(staged["codeSha256"] == reference["stagingManifest"], "separate staging reference")
