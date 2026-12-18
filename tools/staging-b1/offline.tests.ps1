@@ -154,10 +154,10 @@ try {
         $cfg.review[$category+'Evidence']=Get-B1Hash $category
     }
     Assert-B1Evidence
-    $cfg.sourcePolicy='public-mtls'
+    $cfg.sourcePolicy='dynamic-mtls'
     $cfg.egress=@()
     Test-Rejection { Assert-B1Evidence } 'REVIEW_REQUIRED'
-    $cfg.review.sourcePolicy='public-mtls'
+    $cfg.review.sourcePolicy='dynamic-mtls'
     $cfg.review.egress=@()
     Assert-B1Evidence
     $state=@{id=$cfg.id;owner=$owner;marker='mock';baseline=$baseline;items=@{}}
@@ -170,7 +170,7 @@ try {
     $a.destinationRanges=@($state.vip+'/32')
     Connect-B1Forward
     $proof=Get-B1Proof
-    Assert-B1 ($proof.sourcePolicy -ceq 'public-mtls' -and $proof.egress.Count -eq 0) 'PROOF'
+    Assert-B1 ($proof.sourcePolicy -ceq 'dynamic-mtls' -and $proof.egress.Count -eq 0) 'PROOF'
     Remove-B1Objects
     $cfg.egress=@($old)
     Test-Rejection { Get-B1Sources } 'MIXED_POLICY'
@@ -179,7 +179,7 @@ try {
     Test-Rejection { Get-B1Sources } 'EGRESS_REQUIRED'
     $cfg.egress=@($old,$publicTest)
     Assert-B1 (@(Get-B1Sources).Count -eq 2) 'ALLOWLIST'
-    $cfg.sourcePolicy='public-mtls'
+    $cfg.sourcePolicy='dynamic-mtls'
     $cfg.egress=@()
     $cfg.review.iamEvidence=Get-B1Hash 'altered'
     Test-Rejection { Assert-B1Evidence } 'EVIDENCE'

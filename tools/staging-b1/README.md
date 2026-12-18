@@ -11,8 +11,8 @@ Windows PowerShell 7.5 以上，使用已登录的原生 gcloud 和 Compute v1 A
 | id | lab- 加 12 个随机小写十六进制字符，每次独立生成 |
 | project, vm, vmId, network, tag | 项目 ID、实例名、数字 ID 字符串、网络名、仅该实例使用的标签 |
 | primaryName, primaryId, primary | 生产静态 IP 的名称、数字 ID 字符串和地址，只用于排除与基线对比 |
-| egress | IPv4 数组。allowlist 填 1–8 个独立批准的地址，各自仅放行 /32。public-mtls 必须显式填空数组 |
-| sourcePolicy | 优先 allowlist。仅经评审的动态来源选 public-mtls，仍只允许独立 VIP /32 的 TCP 443 |
+| egress | IPv4 数组。allowlist 填 1–8 个独立批准的地址，各自仅放行 /32。dynamic-mtls 必须显式填空数组 |
+| sourcePolicy | 优先 allowlist。仅经评审的动态来源选 dynamic-mtls，仍只允许独立 VIP /32 的 TCP 443 |
 | deadline | UTC Epoch 毫秒，首次创建与附加时均需距现在大于 10 分钟且不超过 1 小时 |
 | review | 下面的独立复核对象，缺任何一项拒绝创建 |
 
