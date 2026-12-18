@@ -58,7 +58,11 @@ function load(dir,local,snapshot) {
     c.start ??= null;
   }
   if (c.end === undefined) c.end = c.start === null ? null : c.start+600000;
-  exact(c,['id','vip','egress','nic','wg','portalName','portalIP','peers','sources','sessions','start','end']);
+  if (!local && Object.hasOwn(c,'sourcePolicy')) {
+    check(['allowlist','public-mtls'].includes(c.sourcePolicy) && Array.isArray(c.egress) &&
+      (c.sourcePolicy==='public-mtls')===(c.egress.length===0),'SOURCE_POLICY');
+  }
+  exact(c,[...(!local && Object.hasOwn(c,'sourcePolicy')?['sourcePolicy']:[]),'id','vip','egress','nic','wg','portalName','portalIP','peers','sources','sessions','start','end']);
   check(typeof c.id==='string' && /^lab-[a-f0-9]{12}$/.test(c.id) &&
     [1,3].includes(c.sources) && Number.isInteger(c.sessions) && c.sessions>0 && c.sessions<=1000,'CAMPAIGN');
   check(typeof c.portalName === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.test$/.test(c.portalName),'DNS');

@@ -8,7 +8,7 @@
 
 在仓库外新建 INPUT，仅允许以下五个文件。所有传输使用二进制方式，严禁提交到 Git。
 
-- target.json 使用原字段，开窗起止指 Sender。必须是两空格缩进、UTF-8 无 BOM、LF 末尾一行换行。id 是独立随机 Campaign，vip 和单项 egress 来自获准的 B1，portalName 固定 catalog-lab.test。两台对端、门户地址和网卡由 VM 复核。会话数固定 101，单 Index，预算 120 次包含心跳和释放，心跳间隔 30 秒。
+- target.json 使用原字段，开窗起止指 Sender。必须是两空格缩进、UTF-8 无 BOM、LF 末尾一行换行。id 是独立随机 Campaign，vip 和 sourcePolicy 来自获准的 B1。优先 allowlist，egress 列出 1–8 个实测且已批准的 IPv4。动态出口须明确选 public-mtls 并填空数组，禁止用伪造出口或通配地址替代。站点许可仍为必需，portalName 固定 catalog-lab.test。两台对端、门户地址和网卡由 VM 复核。会话数固定 101，单 Index，预算 120 次包含心跳和释放，心跳间隔 30 秒。
 - gateway.csr、portal.csr 由 VM 独立生成。沿用原 CN 规则，建议 lab-gateway 和 lab-portal，使用 P-256，无请求扩展。签发结果分别为唯一 IP 和唯一 DNS SAN 的 serverAuth。
 - public 目录原样接收 preflight 的 client.csr 和 request.json。客户端必须为 lab-index-01，P-256，clientAuth。保留来源工作区、密钥和数据库，禁止发送这些内容。确认请求摘要、全部 CSR 的原始 SHA256 和来源，签发方重建内容哈希。不要改写 JSON 键顺序。
 
