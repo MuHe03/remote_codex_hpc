@@ -2,7 +2,7 @@
 // Read-only checks. Raw addresses, peer keys and routes never enter the report.
 const {execFileSync}=require('node:child_process');
 const fs=require('node:fs');
-const {requireThat:ok,guest,checkConfig,checkVIP,checkPortal}=require('./policy.cjs');
+const {requireThat:ok,sourcePolicy,guest,checkConfig,checkVIP,checkPortal}=require('./policy.cjs');
 const exec=(cmd,...args)=>execFileSync(cmd,args,{encoding:'utf8',timeout:6000,stdio:['ignore','pipe','ignore']}).trim();
 const ip=(...args)=>JSON.parse(exec('ip','-j',...args));
 const metadata=field=>exec('curl','-q','--noproxy','*','-fsS','--max-time','3','-H','Metadata-Flavor: Google',
@@ -46,7 +46,9 @@ function network(nic,wg,c,live=false) {
   if(c) {
     const facts=guest(c);
     checkVIP(c,facts);
-    ok(!c.egress.includes(facts.nat));
+    if(sourcePolicy(c)==='dynamic-mtls') return live ?
+      'PASS live listeners, VIP, default route and WireGuard peers. Peer route checked per authenticated request' :
+      'PASS dynamic VIP, default route and existing listeners. Actual peer return path pending';
   }
   return c?(live?'PASS live listeners, VIP, return paths and WireGuard peers':
     'PASS candidate routes, exact existing listeners and WireGuard peers'):

@@ -15,7 +15,7 @@ const regular = ip => net.isIPv4(ip) &&
   !/^(?:0|10|127)\.|^(?:169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|198\.1[89])\.|^(?:192\.0\.[02]|198\.51\.100|203\.0\.113)\./.test(ip) &&
   Number(ip.split('.')[0]) < 224;
 const privateIP = ip => net.isIPv4(ip) && /^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip);
-const ip = (...args) => JSON.parse(execFileSync('ip', ['-j', '-4', ...args], {encoding:'utf8'}));
+const ip = (...args) => JSON.parse(execFileSync('ip', ['-j', '-4', ...args], {encoding:'utf8',timeout:1500,stdio:['ignore','pipe','ignore']}));
 function nic(name) {
   return ip('addr','show','dev',name).flatMap(x => x.addr_info.map(y => y.local));
 }
@@ -24,6 +24,28 @@ function metadata(field) {
   return execFileSync('curl', ['-q','--noproxy','*','-fsS','--max-time','3','-H','Metadata-Flavor: Google',
     'http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/'+field],
     {encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+}
+// An absent field supports existing nonempty allowlists only. Never infer
+// public exposure from an empty list, a typo, or a failed lookup.
+function sourcePolicy(c) {
+  const mode=c.sourcePolicy===undefined?'allowlist':c.sourcePolicy;
+  requireThat(Array.isArray(c.egress) && (mode==='allowlist' ?
+    c.egress.length>0 && c.egress.length<=8 && new Set(c.egress).size===c.egress.length :
+    mode==='dynamic-mtls' && c.egress.length===0));
+  return mode;
+}
+function route(c,addr,r) {
+  requireThat(net.isIPv4(addr) && r && r.dev===c.nic && r.from===c.vip && r.dst===addr &&
+    (!r.type || r.type==='unicast') && !r.nexthops && !r.encap);
+}
+function returnPath(c,peer) {
+  // Only after mTLS, pin verification and a durable budget debit.
+  if(sourcePolicy(c)==='dynamic-mtls') {
+    requireThat(net.isIPv4(peer));
+    const result=ip('route','get',peer,'from',c.vip);
+    requireThat(result.length===1);
+    route(c,peer,result[0]);
+  } else requireThat(c.egress.includes(peer));
 }
 function guest(c) {
   const routes = ip('route','show','table','local');
@@ -34,6 +56,7 @@ function guest(c) {
     local: routes.filter(r => r.type === 'local' && r.dev === c.nic && (!r.dst.includes('/') || r.dst.endsWith('/32'))).map(r => r.dst.split('/32')[0]),
     addresses: ip('addr','show').flatMap(x => x.addr_info.map(y => y.local)),
     nic: nic(c.nic), nonlocal: fs.readFileSync('/proc/sys/net/ipv4/ip_nonlocal_bind','utf8').trim(),
+    defaults: sourcePolicy(c)==='dynamic-mtls' ? ip('route','show','table','main','default') : [],
     returns: c.egress.map(addr => ip('route','get',addr,'from',c.vip)[0])
   };
 }
@@ -42,19 +65,29 @@ function checkVIP(c, facts) {
     c.vip !== facts.internal && facts.nic.includes(facts.internal) &&
     !facts.addresses.includes(c.vip) && facts.nonlocal === '0' &&
     facts.targets.includes(c.vip) && facts.local.includes(c.vip) &&
-    facts.returns.length === c.egress.length && facts.returns.every((r,i) =>
-      r && r.dev === c.nic && r.from === c.vip && r.dst === c.egress[i] && (!r.type || r.type === 'unicast')));
+    Array.isArray(facts.returns) && facts.returns.length===c.egress.length &&
+    !c.egress.includes(facts.nat));
+  if(sourcePolicy(c)==='dynamic-mtls') {
+    // A default route alone is insufficient. Verify the actual peer on each
+    // authenticated request, including after a change in source address.
+    requireThat(facts.defaults?.length===1);
+    const r=facts.defaults[0];
+    requireThat(r.dst==='default' && r.dev===c.nic && (!r.type || r.type==='unicast') &&
+      !r.nexthops && !r.encap && privateIP(r.gateway) && r.gateway!==facts.internal &&
+      !r.flags?.includes('linkdown'));
+  } else facts.returns.forEach((r,i)=>route(c,c.egress[i],r));
 }
 function checkPortal(c) {
   const address = nic(c.wg);
   requireThat(privateIP(c.portalIP) && address.includes(c.portalIP) && !nic(c.nic).includes(c.portalIP));
-  const links = JSON.parse(execFileSync('ip',['-j','-d','link','show','dev',c.wg],{encoding:'utf8'}));
+  const links = JSON.parse(execFileSync('ip',['-j','-d','link','show','dev',c.wg],{encoding:'utf8',timeout:1500,stdio:['ignore','pipe','ignore']}));
   requireThat(links[0]?.linkinfo?.info_kind === 'wireguard');
   for (const peer of c.peers) requireThat(ip('route','get',peer)[0].dev === c.wg);
 }
 function checkConfig(c) {
   requireThat(/^lab-[a-f0-9]{12}$/.test(c.id) && regular(c.vip) && privateIP(c.portalIP));
-  requireThat(Array.isArray(c.egress) && c.egress.length >= 1 && c.egress.length <= 8 && c.egress.every(a=>regular(a) && a!==c.vip));
+  sourcePolicy(c);
+  requireThat(c.egress.every(a=>regular(a) && a!==c.vip));
   requireThat(Array.isArray(c.peers) && c.peers.length === 2 && new Set(c.peers).size === 2 &&
     c.peers.every(p => privateIP(p) && p !== c.portalIP));
   requireThat([c.wg,c.nic].every(n => /^[a-z][a-z0-9_-]{0,14}$/.test(n)) && c.wg !== c.nic);
@@ -114,4 +147,4 @@ function policies(c, files) {
   const data = Buffer.from(JSON.stringify(all));
   return {data,pins:wire.pins(data)};
 }
-module.exports = {requireThat,digest,guest,checkVIP,checkPortal,checkConfig,active,serverTLS,policies};
+module.exports = {sourcePolicy,returnPath,route,requireThat,digest,guest,checkVIP,checkPortal,checkConfig,active,serverTLS,policies};

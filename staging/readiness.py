@@ -51,7 +51,11 @@ def encoded(data):
 
 def review(c, a, filters):
     fields = {k: c[k] for k in FIELDS}
-    return dict(fields, configSha256=a["configSha256"], codeSha256=a["codeSha256"],
+    mode = c.get("sourcePolicy", "allowlist")
+    ctl.require(isinstance(c["egress"], list) and
+                ((mode == "allowlist" and len(c["egress"]) == 1) or
+                 (mode == "dynamic-mtls" and not c["egress"])))
+    return dict(fields, sourcePolicy=mode, configSha256=a["configSha256"], codeSha256=a["codeSha256"],
                 filtersSha256=filters, siteApproved=False, firewallReviewed=False, authorized=False)
 
 
