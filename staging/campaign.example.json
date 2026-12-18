@@ -1,6 +1,7 @@
 {
   "id": "lab-<12-lowercase-hex>",
   "vip": "<approved-forwarding-rule-address>",
+  "sourcePolicy": "allowlist",
   "egress": ["<approved-site-egress>"],
   "nic": "<primary-interface>",
   "wg": "<wireguard-interface>",

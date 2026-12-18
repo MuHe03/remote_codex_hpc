@@ -60,7 +60,7 @@ function listenUntil(server,c,dir,n,addr) {
   process.once('SIGTERM',stop);
   ok(p.active(c));
   setTimeout(stop,c.end-Date.now());
-  server.listen({host:addr,port:n,exclusive:true},()=>record('ready'));
+  server.listen({host:addr,port:n,exclusive:true,backlog:32},()=>record('ready'));
 }
 function refuse() {
   console.error('Staging refused or stopped after a local failure');
