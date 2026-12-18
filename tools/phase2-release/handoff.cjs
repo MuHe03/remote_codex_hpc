@@ -14,7 +14,7 @@ const names = ['gateway.csr','portal.csr','client.csr','request.json'];
 function intake(w,observe=false) {
   const campaign = json(w,'campaign-plan.json');
   const {id} = campaign;
-  check(/^lab-[a-f0-9]{12}$/.test(id) && campaign.integration===lock.baseline &&
+  check(/^lab-[a-f0-9]{12}$/.test(id) && /^[a-f0-9]{40}$/.test(campaign.integration) &&
     campaign.codeSha256===lock.stagingManifest &&
     vmApproval({id},Buffer.alloc(0)).codeSha256===campaign.codeSha256 &&
     campaign.hostId===host && campaign.count===101 && campaign.requests===120 &&
@@ -43,13 +43,14 @@ function intake(w,observe=false) {
 }
 function schedule(w,now) {
   const {id}=intake(w);
-  const pins=json(w,'pins.json'), schedule=json(w,'window.json'), iam=json(w,'iam.evidence');
+  const pins=json(w,'pins.json'), schedule=json(w,'window.json');
   const {egress,start,until,deadline}=schedule;
   const {sourcePolicy}=schedule;
-  check(['allowlist','public-mtls'].includes(sourcePolicy) && Array.isArray(egress) &&
-    egress.length<=8 && (sourcePolicy==='public-mtls')===(egress.length===0) &&
+  check(['allowlist','dynamic-mtls'].includes(sourcePolicy) && Array.isArray(egress) &&
+    egress.length<=8 && (sourcePolicy==='dynamic-mtls')===(egress.length===0) &&
     new Set(egress).size===egress.length,'SOURCE_POLICY');
   for (const ip of egress) target({host:ip,ip,port:443,approval:'synthetic-remote-v1'});
+  const iam=json(w,'iam.evidence');
   check(id===pins.id && id===iam.id && iam.checked<=now && iam.checked>=now-3600000 &&
     iam.resource==='https://www.googleapis.com/compute/v1/projects/'+pins.project+'/global/networks/'+pins.network &&
     iam.denyInventory!=='manual-review' && !egress.includes(pins.primary),'REVIEW');
@@ -94,6 +95,9 @@ function cli([w,action='check',...rest]) {
     console.log('PASS pinned files, CSR profiles and synthetic digest. Independent SPKI review still required.');
     return;
   }
+  const git=(...args)=>require('node:child_process').execFileSync('git',args,{cwd:__dirname,encoding:'utf8'}).trim();
+  check(json(w,'campaign-plan.json').integration===git('rev-parse','HEAD') &&
+    !git('status','--porcelain','--untracked-files=all'),'RELEASE_DRIFT');
   const {id}=intake(w);
   if (action==='scope') schedule(w,Date.now());
   if (action==='input') {

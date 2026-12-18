@@ -16,7 +16,7 @@ never metadata-v1 request fields.
 
 | Signed sourcePolicy | Signed egress array | Authorized sources on the single staging VIP /32, TCP 443 |
 | --- | --- | --- |
-| `allowlist` | One reviewed public IPv4 string for this window | Only its /32 |
+| `allowlist` | 1–8 distinct reviewed public IPv4 strings | Individual /32s only |
 | `dynamic-mtls` | `[]` | Any IPv4 on the primary NIC with mandatory dedicated mTLS |
 
 The legacy single-address format without sourcePolicy still means allowlist.

@@ -51,6 +51,8 @@ function test() {
     assert.equal(prepared.digest,plan.plan);
     const c=prepared.t.c;
     remoteScope(c);
+    remoteScope({...c,sourcePolicy:'dynamic-mtls',egress:[]});
+    remoteScope({...c,sourcePolicy:'allowlist',egress:[ip(2),ip(3)]});
     for(const override of [{egress:[]},{egress:[ip(2),ip(3)]},{portalName:'other.test'},
       {end:c.start+179999},{end:c.start+1800001},{requests:121},{sessions:102},{sources:3}])
       assert.throws(()=>remoteScope({...c,...override}));

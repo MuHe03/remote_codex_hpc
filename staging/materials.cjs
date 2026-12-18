@@ -72,7 +72,7 @@ function checkedBundle(dir,keys,id,configSha256,codeSha256) {
 // Match the dedicated Laptop remote planner, including both 30 s margins.
 function remoteScope(c) {
   ok(c.sources===1 && c.sessions===101 && c.requests===120 && c.heartbeatSeconds===30);
-  ok((sourcePolicy(c)==='dynamic-mtls' || c.egress.length===1) && c.portalName==='catalog-lab.test');
+  ok((sourcePolicy(c)==='dynamic-mtls' || c.sourcePolicy==='allowlist' || c.egress.length===1) && c.portalName==='catalog-lab.test');
   const duration=c.end-c.start;
   ok(duration>=180000 && duration<=1800000);
 }

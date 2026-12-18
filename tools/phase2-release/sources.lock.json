@@ -4,12 +4,13 @@
   "h3": "4e26e06c5c285dac206c2b7672eaf0c8293b5752",
   "previousCatalog": "9dddb60b9618a62632fcce75445cdff277c1ddd1",
   "previousCatalogSha256": "7facc2cb89f43617d6c35aa08bd84695cf4c306dbab32faa78a3b41263a390a2",
-  "stagingManifest": "ce043e5c733a995083dbd4f96c504fdc78e6a8c02162ad3a4481ce8a74334dde",
+  "stagingManifest": "430163303b0739c09357eb2def60b1e8a19247063e9138dc4a9ffee2e01177e1",
   "sources": {
     "miyabi/phase2d-production-agent": null,
     "vm/phase2e-production-server": null
   },
   "nodeMajor": 24,
   "wireVersion": "metadata-v1",
-  "installationApproved": false
+  "installationApproved": false,
+  "vmReadiness": "81e04ad22ff091dcc69733a6bae606958e19b64c"
 }

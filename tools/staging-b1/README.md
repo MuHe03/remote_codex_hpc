@@ -29,7 +29,7 @@ pwsh -NoProfile -File ./b1.ps1 -Action preflight -Config $cfg -Gcloud $cli
 ## 获得单独批准后才可执行的阶段
 
 1. 复核项目及实例权限、生产基线、目标标签唯一性、有效策略、站点出口、配额、区域规则计费和 VM 监听。控制器要求 us-west1、us-west1-b、单主网卡，项目没有其他区域转发规则，目标区没有其他 target instance。任一额外分层策略、优先级不高于 810 的其他入站规则、非生产主内网 /32 的现有 443 匹配都需停止复核。更小的优先级数字先匹配。
-2. provision 只读演练。后续明确授权后才追加 -Apply 并人工核对配置摘要。先注册并核查当前用户的 Windows 清理任务。按顺序保留 STANDARD 区域外部 IPv4，创建仅适用于 VIP /32 的拒绝全部规则 810 和单出口 /32 TCP 443 放行规则 800，再建立指向既有实例的 zonal target instance。此时尚无转发规则。控制器保存生产快照摘要及本次资源的数字 ID、selfLink、创建时间、owner 哈希、操作 UUID 和独立标记。
+2. provision 只读演练。后续明确授权后才追加 -Apply 并人工核对配置摘要。先注册并核查当前用户的 Windows 清理任务。按顺序保留 STANDARD 区域外部 IPv4，创建仅适用于 VIP /32 的拒绝全部规则 810 和按来源策略限定的 TCP 443 放行规则 800，再建立指向既有实例的 zonal target instance。此时尚无转发规则。控制器保存生产快照摘要及本次资源的数字 ID、selfLink、创建时间、owner 哈希、操作 UUID 和独立标记。
 3. VM 端先核对客体防火墙、精确绑定、回程路径前提和紧急停机能力。在受保护目录读取新 VIP，独立核对地址归属。provision -Attach 复核，另行确认后才加 -Apply。控制器在附加前后读取有效规则和基线，显式使用 STANDARD、EXTERNAL、TCP 443 及独立 VIP。若云端无法同时证明两条规则生效，停止并回收，不创建宽泛备选规则。
 4. verify 再次核对资源及有效策略。签发前仅一次加 -Record 写入五分钟有效的本地证明。私有目录为当前用户本地应用数据下 .relay-synthetic-ledger/b1/ID。不要分发目录，尤其是 scope.json、journal.json、verified.json 和 issued。运营人员独立审核 VM 客体路由、nft、非本地绑定禁用、两个隧道对端及回程源地址。另见仓库中的 staging/README.md。
 5. teardown 默认只读。用原始配置和相同账号进行授权回收时追加 -Apply。与预先注册的超时任务共用排他锁。先失效本地证明，再撤转发并验证消失，删除 target，撤放行、拒绝，最后释放此次地址。删除前读取两次核实身份，标记、ID、时间、链接或依赖不匹配立即停手。云端按名称删除没有跨请求原子比较保证，窗口内须保持资源命名空间独占，禁止并发管理。
