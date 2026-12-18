@@ -22,7 +22,7 @@ function Get-B1Sources {
     # Legacy single addresses are accepted only for pinned allowlist journals.
     if (!$cfg.Contains('sourcePolicy') -and (Test-B1Public $cfg.egress)) { return $cfg.egress+'/32' }
     Assert-B1 ($cfg.sourcePolicy -is [string] -and $cfg.egress -is [array]) 'EGRESS_REQUIRED'
-    if ($cfg.sourcePolicy -ceq 'public-mtls') {
+    if ($cfg.sourcePolicy -ceq 'dynamic-mtls') {
         Assert-B1 ($cfg.egress.Count -eq 0) 'MIXED_POLICY'
         return '0.0.0.0/0'
     }
