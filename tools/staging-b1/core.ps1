@@ -18,6 +18,21 @@ function Test-B1Public($Value) {
         ($a -eq 198 -and ($b -in 18,19 -or ($b -eq 51 -and $d -eq 100))) -or
         ($a -eq 203 -and $b -eq 0 -and $d -eq 113))
 }
+function Get-B1Sources {
+    # Legacy single addresses are accepted only for pinned allowlist journals.
+    if (!$cfg.Contains('sourcePolicy') -and (Test-B1Public $cfg.egress)) { return $cfg.egress+'/32' }
+    Assert-B1 ($cfg.sourcePolicy -is [string] -and $cfg.egress -is [array]) 'EGRESS_REQUIRED'
+    if ($cfg.sourcePolicy -ceq 'dynamic-mtls') {
+        Assert-B1 ($cfg.egress.Count -eq 0) 'MIXED_POLICY'
+        return '0.0.0.0/0'
+    }
+    Assert-B1 ($cfg.sourcePolicy -ceq 'allowlist' -and $cfg.egress.Count -in 1..8 -and
+        @($cfg.egress | Sort-Object -Unique).Count -eq $cfg.egress.Count) 'EGRESS_REQUIRED'
+    foreach ($ip in $cfg.egress) {
+        Assert-B1 ((Test-B1Public $ip) -and $ip -cne $cfg.primary) 'EGRESS_REQUIRED'
+        $ip+'/32'
+    }
+}
 function Initialize-B1Scope {
     foreach ($field in 'id','project','vm','network','tag','primaryName','primary') {
         Assert-B1 ($cfg[$field] -is [string]) 'SCOPE_TYPE'
@@ -49,13 +64,13 @@ function Get-B1Spec($Kind) {
                 IPProtocol='TCP';portRange='443-443';target=($prefix+(Get-B1Path target))}
         }
         {$_ -in 'deny','allow'} {
-            Assert-B1 ((Test-B1Public $cfg.egress) -and (Test-B1Public $state.vip) -and
-                $state.vip -notin $cfg.primary,$cfg.egress) 'ADDRESS'
+            Assert-B1 ((Test-B1Public $state.vip) -and
+                $state.vip -ne $cfg.primary -and $state.vip -notin $cfg.egress) 'ADDRESS'
             $obj += @{network=$prefix+$vpc;direction='INGRESS';targetTags=@($cfg.tag)
                 destinationRanges=@($state.vip+'/32');disabled=$false}
             if ($Kind -eq 'allow') {
                 $obj.priority=800
-                $obj.sourceRanges=@($cfg.egress+'/32')
+                $obj.sourceRanges=@(Get-B1Sources)
                 $obj.allowed=@(@{IPProtocol='tcp';ports=@('443')})
             } else {
                 $obj.priority=810
@@ -77,7 +92,7 @@ function Assert-B1Resource($Kind,$Item) {
         $rec.created -ceq $Item.creationTimestamp)) -and (!$rec.targetId -or $rec.targetId -ceq $Item.id)) 'OWNERSHIP'
     switch ($Kind) {
         vip {
-            Assert-B1 ((Test-B1Public $Item.address) -and $Item.address -notin $cfg.primary,$cfg.egress -and
+            Assert-B1 ((Test-B1Public $Item.address) -and $Item.address -ne $cfg.primary -and $Item.address -notin $cfg.egress -and
                 $Item.id -ne $cfg.primaryId -and (!$state.vip -or $state.vip -ceq $Item.address) -and
                 $Item.addressType -ceq 'EXTERNAL' -and $Item.networkTier -ceq 'STANDARD') 'VIP'
         }
@@ -93,7 +108,8 @@ function Assert-B1Resource($Kind,$Item) {
                 Assert-B1 ($Item[$field] -ceq $spec[$field]) 'SCOPE'
             }
             foreach ($field in 'sourceRanges','destinationRanges','targetTags') {
-                Assert-B1 ($Item[$field].Count -eq 1 -and $Item[$field][0] -ceq $spec[$field][0]) 'FILTER'
+                Assert-B1 ($Item[$field].Count -eq $spec[$field].Count -and
+                    !(Compare-Object -CaseSensitive $Item[$field] $spec[$field])) 'FILTER'
             }
             Assert-B1 (!$Item.disabled -and !$Item.sourceTags -and !$Item.sourceServiceAccounts -and
                 !$Item.targetServiceAccounts) 'SELECTOR'
@@ -215,12 +231,14 @@ function Assert-B1Tag {
 }
 function Assert-B1Evidence {
     $now = Get-B1Time
-    Assert-B1 ((Test-B1Public $cfg.egress) -and $cfg.egress -ne $cfg.primary) 'EGRESS_REQUIRED'
+    $null=Get-B1Sources
+    Assert-B1 ($cfg.primary -notin $cfg.egress) 'EGRESS_REQUIRED'
     Assert-B1 ($cfg.deadline -gt $now+600000 -and $cfg.deadline -le $now+3600000) 'DEADLINE'
     # Only accept an independently obtained, reviewed, resource-specific permission record.
     $review = $cfg.review
     Assert-B1 ($review.principalHash -ceq $owner -and $review.resource -ceq ($prefix+$vpc) -and
-        $review.id -ceq $cfg.id -and $review.egress -ceq $cfg.egress -and
+        $review.id -ceq $cfg.id -and $review.sourcePolicy -ceq $cfg.sourcePolicy -and
+        (ConvertTo-Json -InputObject $review.egress -Compress) -ceq (ConvertTo-Json -InputObject $cfg.egress -Compress) -and
         $review.checked -is [long] -and $review.checked -le $now -and $review.checked -ge $now-3600000 -and
         $review.until -ge $cfg.deadline -and $review.permissions.Count -eq 3 -and
         ($review.permissions | Sort-Object) -join ',' -ceq 'compute.networks.get,compute.networks.updatePolicy,compute.networks.use' -and
@@ -353,7 +371,7 @@ function Get-B1Proof {
     Assert-B1 ($state.phase -eq 'attached' -and (Get-B1Time) -lt $cfg.deadline) 'NOT_ATTACHED'
     Assert-B1Tag
     Assert-B1Attached $true
-    [ordered]@{id=$cfg.id;primary=$cfg.primary;vip=$state.vip;egress=$cfg.egress;port=443;tier='STANDARD'
+    [ordered]@{id=$cfg.id;primary=$cfg.primary;vip=$state.vip;sourcePolicy=$cfg.sourcePolicy;egress=$cfg.egress;port=443;tier='STANDARD'
         state='attached';addressId=$state.items.vip.id;forwardId=$state.items.forward.id;vmId=$cfg.vmId
         checked=(Get-B1Time);deadline=$cfg.deadline}
 }

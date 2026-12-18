@@ -9,15 +9,34 @@ const {PortalLibrary} = require('../apps/relay/portal-library');
 const {metadataHttp} = require('../apps/relay/metadata-http');
 const {forwardMetadata} = require('../cloud/metadata-transport.cjs');
 const wire = require('../cloud/metadata-v1.cjs');
-const {requireThat, digest, active, policies, serverTLS} = require('./policy.cjs');
+const {requireThat, digest, active, policies, serverTLS, sourcePolicy, returnPath} = require('./policy.cjs');
 
 function send(res,status,obj={ok:false,code:'DENIED'}) {
   const buf = Buffer.from(JSON.stringify(obj));
   res.writeHead(status,{'Content-Length':buf.length,'Content-Type':'application/json','Cache-Control':'no-store'});
   res.end(buf);
 }
-function limits(s) {
-  s.maxConnections=12;
+// Cap accepted sockets before TLS, including clients that never send a
+// ClientHello. One global bucket avoids unbounded per-address accounting.
+class GatewayServer extends https.Server {
+  #tokens=8;
+  #last=performance.now();
+  emit(event,...args) {
+    if(event==='connection' && this.dynamic) {
+      const now=performance.now();
+      this.#tokens=Math.min(8,this.#tokens+(now-this.#last)/250);
+      this.#last=now;
+      if(this.#tokens<1) {
+        args[0].destroy();
+        return true;
+      }
+      this.#tokens--;
+    }
+    return super.emit(event,...args);
+  }
+}
+function limits(s,connections=12) {
+  s.maxConnections=connections;
   s.keepAliveTimeout=3000;
   s.setTimeout(15000,socket=>socket.destroy());
   s.on('clientError',(_,socket)=>socket.destroy());
@@ -56,6 +75,7 @@ function checkState(c,dir,name) {
 // An Index identity cannot spend Node slots, even with a nonconforming client.
 // Commit the debit before parsing the request. A crash may consume a slot.
 function gateway(c,files,dir,port) {
+  const dynamic=sourcePolicy(c)==='dynamic-mtls';
   const tls=serverTLS(c,files), {pins}=policies(c,files);
   const key=secret(files,'link-secret');
   const seal=checkState(c,dir,'budget.sqlite');
@@ -90,20 +110,26 @@ function gateway(c,files,dir,port) {
     db.close();
     throw e;
   }
-  const s=https.createServer({...options,...tls,requestCert:true,rejectUnauthorized:true},(req,res)=>{
+  const s=new GatewayServer({...options,...tls,requestCert:true,rejectUnauthorized:true,
+    handshakeTimeout:4000,headersTimeout:6000,requestTimeout:12000,connectionsCheckingInterval:1000},(req,res)=>{
     try {
       const sock=req.socket;
-      requireThat(active(c) && sock.authorized && sock.localAddress===c.vip && c.egress.includes(sock.remoteAddress));
+      requireThat(active(c) && sock.authorized && sock.localAddress===c.vip &&
+        (dynamic || c.egress.includes(sock.remoteAddress)));
       const policy=pins.get(digest(sock.getPeerCertificate().raw));
       requireThat(policy && debits.get(policy.nodeId)?.(req));
+      returnPath(c,sock.remoteAddress);
+      requireThat(active(c));
       return forwardMetadata(req,res,policy,key,port,c.vip);
     } catch {
       req.resume();
       send(res,403);
     }
   });
+  s.dynamic=dynamic;
+  s.on('tlsClientError',(_,socket)=>socket.destroy());
   s.once('close',()=>db.close());
-  return limits(s);
+  return limits(s,6);
 }
 
 async function read(req,max) {

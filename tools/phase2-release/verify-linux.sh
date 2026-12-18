@@ -12,6 +12,10 @@ sys.exit(0 if [i["ifname"] for i in json.loads(subprocess.check_output(["ip","-j
 node -e 'if(process.versions.node.split(".")[0]!=="24")process.exit(1)'
 export RELAY_SYNC_APPROVED=false NODE_NO_WARNINGS=1
 v=apps/host-agent/metadata-only/v1
+[[ -n ${CANDIDATE:-} && -r "$CANDIDATE/manifest.json" && ! -w "$CANDIDATE" && -r ${R1_LIBRARY:-} ]]
+node tools/phase2-release/grant.test.cjs
+node tests/phase2e/production.cjs
+"${ROLLOUT_PYTHON:-python3}" -I -B tests/phase2e/rollout.py
 node tests/h3/check.cjs
 bash tests/h3/launcher.sh
 bash apps/host-agent/metadata-only/verify.sh
@@ -20,5 +24,6 @@ bash "$v/synthetic/preflight/verify.sh"
 node tests/phase2c/fixture-parity.cjs
 node staging/tests/network.cjs
 node staging/tests/joint/remote-plan.cjs
+node staging/tests/joint/dynamic.cjs
 node staging/tests/joint/authority.cjs --laptop
 echo 'PASS offline integration. Site operations and deployment remain on hold.'
