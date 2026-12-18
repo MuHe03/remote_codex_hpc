@@ -28,7 +28,7 @@ function prepare(input) {
   const t = load(dir,false,snapshot);
   const {c,requests:[r]} = t;
   check(c.sessions===101 && c.sources===1 && c.requests===120 && c.heartbeatSeconds===30 &&
-    c.portalName==='catalog-lab.test' && (c.sourcePolicy==='public-mtls'?c.egress.length===0:
+    c.portalName==='catalog-lab.test' && (c.sourcePolicy==='dynamic-mtls'?c.egress.length===0:
       c.egress.length>=1 && c.egress.length<=(c.sourcePolicy==='allowlist'?8:1)) && r.source.hostId===host &&
     t.endpoint.approval==='synthetic-remote-v1' && t.endpoint.port===443,'INDEX_ONLY');
   check(bytes({run:r.run,source:r.source,count:r.count,binding:r.binding,digest:r.digest})
