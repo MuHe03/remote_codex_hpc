@@ -34,17 +34,23 @@ function validate(method, target, bytes, id) {
   } else if (b.hostId!==id) return null;
   return {target,body:Buffer.from(JSON.stringify(b))};
 }
-function createGateway({cert,key,ca,pins,token,upstreamPort=8787,publicIPv4='127.0.0.1'}) {
+function createGateway({cert,key,ca,pins,token,upstreamPort=8787,publicIPv4='127.0.0.1',admit,metadataSecret=token}) {
   if (!token || token.length < 32 || /\s/.test(token)) throw Error('invalid relay credential');
   const gw=https.createServer({key,cert,ca,minVersion:'TLSv1.3',requestCert:true,
     rejectUnauthorized:true,maxHeaderSize:8192,requestTimeout:30000,headersTimeout:12000,
     handshakeTimeout:10000},async(req,res)=>{
-    const end = (status)=>{ if (!res.headersSent) res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end('{"ok":false}'); };
+    const end = status=>{
+      const payload=Buffer.from('{"ok":false}');
+      if (!res.headersSent) res.writeHead(status,{'Content-Length':payload.length,
+        'Content-Type':'application/json','Cache-Control':'no-store'});
+      res.end(payload);
+    };
     try {
       if(!req.socket.authorized) return end(403);
       const fp=req.socket.getPeerCertificate().fingerprint256?.replaceAll(':','').toLowerCase();
       const id=pins.get(fp);
-      if(id?.mode==='metadata-only') return await forwardMetadata(req,res,id,token,upstreamPort,publicIPv4);
+      if(admit && (!id || !admit(req.socket.getPeerCertificate().raw,id))) return end(403);
+      if(id?.mode==='metadata-only') return await forwardMetadata(req,res,id,metadataSecret,upstreamPort,publicIPv4);
       if(!id || req.headers.cookie || req.headers.authorization || req.headers.origin || req.headers['transfer-encoding']) return end(403);
       if(req.method==='POST' && !/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return end(415);
       if(Number(req.headers['content-length']||0)>LIMIT) return end(413);
@@ -52,6 +58,7 @@ function createGateway({cert,key,ca,pins,token,upstreamPort=8787,publicIPv4='127
       for await (const c of req) { size+=c.length; if(size>LIMIT)return end(413);chunks.push(c); }
       const v=validate(req.method,req.url,Buffer.concat(chunks),id);
       if (!v) return end(403);
+      if(admit && !admit(req.socket.getPeerCertificate().raw,id)) return end(403);
       const headers={'authorization':'Bearer '+token,'content-type':'application/json','content-length':v.body.length};
       for (const h of ['x-remote-codex-agent-instance','x-remote-codex-agent-lease']) {
         const val=req.headers[h];

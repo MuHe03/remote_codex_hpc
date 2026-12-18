@@ -1,0 +1,19 @@
+{
+  "id": "rc-<12-hex>",
+  "releaseSha256": "<approved-release-manifest-sha256>",
+  "profileSha256": "<approved-production-json-sha256>",
+  "credentials": "<absolute-existing-gateway-directory>",
+  "state": "<absolute-existing-relay-state-directory>",
+  "previous": {
+    "codex-relay": "<original-working-directory>",
+    "agent-gateway": "<original-working-directory>"
+  },
+  "units": {
+    "codex-relay": "<inspect-digest>",
+    "agent-gateway": "<inspect-digest>"
+  },
+  "expires": 0,
+  "backupApproved": false,
+  "switchApproved": false,
+  "metadataApproved": false
+}

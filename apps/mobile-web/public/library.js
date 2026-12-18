@@ -85,7 +85,11 @@
   const nodeKey=o=>JSON.stringify([o.serverId,o.nodeId||o.hostId]);
   const nodeName=o=>o.nodeId||o.hostId;
   const unique=a=>[...new Set(a)];
-  const labelOf=(g)=>g.alias || g.title || g.sources[0].sessionId;
+  const metaOnly=g=>g.sources.every(s=>oFor(s)?.metadataOnly);
+  const shortId=g=>(g.thread||g.sources[0].sessionId).slice(0,8);
+  const labelOf=g=>g.alias || (metaOnly(g)?'会话 '+shortId(g):g.title || g.sources[0].sessionId);
+  const activity=g=>g.lastActivityAt ? fmt(g.lastActivityAt) :
+    g.createdAt ? '创建 '+fmt(g.createdAt) : g.lastObservedAt ? '观察 '+fmt(g.lastObservedAt) : '活动时间未知';
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   function counts(){
     return treeData.branches.find(b=>same(scope,pathOf(b))) || (scope.length?{}:treeData.counts);
@@ -198,7 +202,7 @@
     const first=oFor(g.sources[0]);
     const meta=el('div','lib-meta');
     meta.append(el('span','',[first.serverName||'待分类',first.profileName||'未绑定',g.projectNames?.join('、')||g.projectName||'未分配项目'].join(' / ')),
-      el('time','',fmt(g.lastActivityAt)));
+      el('time','',activity(g)));
     const line=el('div','lib-line');
     const current=g.sources.filter(s=>s.running);
     if (g.conflict) line.append(el('span','lib-bad','多节点写入冲突'));
@@ -208,7 +212,7 @@
     else line.append(el('span','lib-sub',g.runtimeStatus==='stopped'?'已停止':'运行状态未知'));
     const online=g.sources.filter(s=>oFor(s).online).length;
     line.append(el('span',online?'lib-on':'lib-sub',online+'/'+g.sources.length+' 来源在线'));
-    const id=el('code','lib-id',g.thread||g.sources[0].sessionId);
+    const id=el('code','lib-id',metaOnly(g) && selected!==g.id ? shortId(g) : g.thread||g.sources[0].sessionId);
     line.append(id); box.append(h,meta,line);
     if (selected===g.id && !!detail){
       if (g.conflict) box.append(el('p','lib-bad','多个物理节点同时报告有效写入，请在原节点核实。会话库不会接管或停止任务。'));

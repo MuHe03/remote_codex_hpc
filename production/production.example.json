@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "portalOrigin": "https://<tunnel-address>",
+  "rootSha256": "<verified-production-link-root-der-sha256>",
+  "legacySha256": "<approved-legacy-hosts-file-sha256>",
+  "metadataSha256": "<approved-metadata-file-sha256>"
+}
