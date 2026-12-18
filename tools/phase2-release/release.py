@@ -54,6 +54,8 @@ def check_lock():
             require(git("rev-parse", "refs/remotes/origin/"+branch).decode().strip() == commit,
                     "fetch and review branch drift")
             require(git("rev-list", commit, "^"+LOCK["baseline"]), "empty production source")
+    git("merge-base", "--is-ancestor", LOCK["vmReadiness"], "HEAD")
+    require(not (REPO / "production").exists(), "B1 requires a separate staging worktree")
     git("diff", "--check", LOCK["baseline"], "HEAD")
     template = json.loads((HERE / "production.example.json").read_bytes())
     require(template["templateOnly"] and template["startEnabled"] is False and

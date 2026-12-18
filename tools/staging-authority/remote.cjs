@@ -146,6 +146,9 @@ async function main([input,op='dry-run',output,...rest]) {
   }
   check(process.platform==='win32' && process.stdin.isTTY && process.stdout.isTTY &&
     path.isAbsolute(process.env.AUTHORITY_OPENSSL||'') && fs.realpathSync(home)===home,'WINDOWS_OPERATOR');
+  const lock=require('../phase2-release/sources.lock.json');
+  check(lock.vmReadiness && !lock.productionRuntime &&
+    vmApproval(t.c,bytes(t.c)).codeSha256===lock.stagingManifest,'STAGING_RUNTIME');
   const digest = proof();
   if (op==='approve-once') await confirm(id,digest);
   check(proof()===digest && (op!=='issue'||fs.existsSync(file)),'STALE');
