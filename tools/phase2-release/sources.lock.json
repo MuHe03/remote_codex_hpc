@@ -4,12 +4,13 @@
   "h3": "4e26e06c5c285dac206c2b7672eaf0c8293b5752",
   "previousCatalog": "9dddb60b9618a62632fcce75445cdff277c1ddd1",
   "previousCatalogSha256": "7facc2cb89f43617d6c35aa08bd84695cf4c306dbab32faa78a3b41263a390a2",
-  "stagingManifest": "ce043e5c733a995083dbd4f96c504fdc78e6a8c02162ad3a4481ce8a74334dde",
   "sources": {
     "miyabi/phase2d-production-agent": "33c6f042e10b5f04287e041b7a40e6f2f6cd2e33",
-    "vm/phase2e-production-server": null
+    "vm/phase2e-production-server": "844b31d7bfb0006a2ccf76f39dc9ae72923722ba"
   },
   "nodeMajor": 24,
   "wireVersion": "metadata-v1",
-  "installationApproved": false
+  "installationApproved": false,
+  "baselineStagingManifest": "ce043e5c733a995083dbd4f96c504fdc78e6a8c02162ad3a4481ce8a74334dde",
+  "productionRuntime": "4f646e7905f935d8d378958999e5c04be6f5838e0169657a3568d71495b20c68"
 }

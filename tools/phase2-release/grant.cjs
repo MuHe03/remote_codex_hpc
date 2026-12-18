@@ -118,7 +118,7 @@ function cli([dir,action='plan',...extra]){
   console.log(p.t.scope,p.t.start,p.t.end,decision);
   if(action==='plan')return;
   // No secret on the command line. The wrapper supplies a single private pipe.
-  need(!process.stdin.isTTY&&process.platform==='win32'&&path.dirname(w)===path.join(process.env.LOCALAPPDATA,'RelayProductionAuthority'));
+  need(path.basename(w)===p.t.control&&!process.stdin.isTTY&&process.platform==='win32'&&path.dirname(w)===path.join(process.env.LOCALAPPDATA,'RelayProductionAuthority'));
   const raw=fs.readFileSync(0);
   try {
     need(raw.length>65&&raw[64]===10&&raw.subarray(0,64).toString()===decision);

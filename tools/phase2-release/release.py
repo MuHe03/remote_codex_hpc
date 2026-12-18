@@ -13,6 +13,7 @@ REPO = HERE.parents[1]
 LOCK = json.loads((HERE / "sources.lock.json").read_bytes())
 AGENT = "apps/host-agent/metadata-only/v1"
 COMPONENTS = {
+    "production": ("production/",),
     "agent": ("apps/host-agent/", "hpc/"),
     "gateway": ("cloud/",),
     "relay": ("apps/relay/",),
@@ -119,13 +120,24 @@ def inventory():
         require(proc.wait() == 0, "git batch")
     require({x["component"] for x in files.values()} == set(COMPONENTS), "incomplete components")
     require(files["cloud/metadata-v1.cjs"] and files[AGENT+"/protocol.cjs"], "v1")
-    staging = (REPO / "staging/ctl.py").read_text(encoding="utf8").split('FILES = """',1)[1].split('"""',1)[0].split()
-    code = sha(json.dumps({p: files[p]["sha256"] for p in staging}, sort_keys=True).encode())
-    require(code == LOCK["stagingManifest"], "runtime drift, require explicit manifest review")
+    # Independently reconstruct the production builder's path set from committed blobs.
+    import ast
+    builder = ast.parse(git("show", head+":production/build.py"))
+    roots = next(ast.literal_eval(n.value) for n in builder.body if isinstance(n, ast.Assign)
+                 and getattr(n.targets[0], "id", None) == "INPUTS")
+    runtime = {p: f["sha256"] for p, f in files.items()
+               if any(p == root or p.startswith(root + "/") for root in roots)}
+    require(all(any(p == root or p.startswith(root + "/") for p in runtime) for root in roots), "runtime input")
+    code = sha(json.dumps(runtime, sort_keys=True).encode())
+    require(code == LOCK["productionRuntime"], "production runtime drift")
+    for branch, paths in [("vm/phase2e-production-server", ["production", "cloud", "apps/relay", "apps/mobile-web"]),
+                          ("miyabi/phase2d-production-agent", [AGENT+"/production"])]:
+        require(not git("diff", "--name-only", LOCK["sources"][branch], head, "--", *paths),
+                "review production source drift")
     require(git("rev-parse", "HEAD").decode().strip() == head, "HEAD changed")
     return dict(format=1, sourceCommit=head, tree=git("rev-parse","HEAD^{tree}").decode().strip(),
                 productionReady=False, pending=[k for k,v in LOCK["sources"].items() if not v],
-                lock=LOCK, stagingOnlyCodeSha256=code, files=files)
+                lock=LOCK, productionRuntimeSha256=code, files=files)
 
 def offline():
     # Synthetic tests in a fresh home. Never start a transport, service or live database.
@@ -153,7 +165,7 @@ def offline():
             if k in os.environ:
                 require(Path(os.environ[k]).is_absolute(), "absolute OpenSSL paths required")
                 env[k] = os.environ[k]
-        run("node", str(HERE/"handoff.test.cjs"))
+        run("node", str(HERE/"grant.test.cjs"))
 
 def main():
     parser = argparse.ArgumentParser()
